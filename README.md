@@ -44,11 +44,13 @@ Oracle AI Database 26ai Free와 SQL Developer의 스크립트 실행(F5)을 기�
 | 4 | `sql/03_satisfaction_schema.sql` | 만족도 테이블·결과 뷰·권한 확인/업무 처리 패키지 |
 | 5 | `sql/02_seed.sql` | 공통 역할·학생·TOPCIT 및 마일리지·예산 가상 데이터 |
 | 6 | `sql/03_satisfaction_seed.sql` | 만족도 권한 부여와 가상 조사·응답 데이터 |
-| 7 | `sql/03_queries.sql` | Q01~Q09와 Q12, 입력조건·예상값 |
-| 8 | `sql/06_satisfaction_queries.sql` | Q10/Q11과 만족도 공통로그 조회 |
-| 9 | `sql/04_tests.sql` | 학생·TOPCIT·마일리지·예산 오류·경계·권한·로그·롤백 자동 검증 |
-| 10 | `sql/07_satisfaction_tests.sql` | 만족도 집계·권한·마감·빈 답변·답변 변경이력 검증 |
-| 11 | `sql/09_budget_cashflow_tests.sql` | 수입·지급·현금잔액·통합거래 조회와 롤백 검증 |
+| 7 | `sql/10_lecture_workflow.sql` | 강연 등록·신청·QR 출석·출석 확정·마일리지·만족도 연결 |
+| 8 | `sql/03_queries.sql` | Q01~Q09와 Q12, 입력조건·예상값 |
+| 9 | `sql/06_satisfaction_queries.sql` | Q10/Q11과 만족도 공통로그 조회 |
+| 10 | `sql/04_tests.sql` | 학생·TOPCIT·마일리지·예산 오류·경계·권한·로그·롤백 자동 검증 |
+| 11 | `sql/07_satisfaction_tests.sql` | 만족도 집계·권한·마감·빈 답변·답변 변경이력 검증 |
+| 12 | `sql/09_budget_cashflow_tests.sql` | 수입·지급·현금잔액·통합거래 조회와 롤백 검증 |
+| 13 | `sql/11_lecture_workflow_tests.sql` | 강연 신청·QR·중복·권한·마일리지·롤백 검증 |
 | 선택 | `sql/05_workflow_examples.sql` | 기존 마일리지·지출 승인 전후 시연 |
 
 학생·TOPCIT 수작업 예상값과 필수 검증 대응은 [`docs/학생_TOPCIT_구현및검증.md`](docs/%ED%95%99%EC%83%9D_TOPCIT_%EA%B5%AC%ED%98%84%EB%B0%8F%EA%B2%80%EC%A6%9D.md)에 정리했다.
@@ -170,6 +172,7 @@ DDL은 암묵적으로 커밋되므로 전체 생성 스크립트는 빈 전용 
 - 마일리지·예산 코드는 `student.student_name`, `user_account.user_type`을 사용하므로 통합 정의에서 해당 계약을 보존했다.
 - 만족도 구현은 `sql/03_satisfaction_schema.sql`에서 조사·문항·응답·답변 및 답변 변경이력 테이블, 두 결과 뷰와 `SATISFACTION_WORKFLOW`를 생성한다. 시드는 실행 월에 맞춘 조사 2개와 응답 10건을 만든다.
 - 만족도 구현은 공통 사용자·역할·권한·로그 테이블을 재사용한다. `SATISFACTION_RESPOND`, `SATISFACTION_RESULT_READ`, `SATISFACTION_MANAGE` 기능권한을 역할에 연결하고, 업무 패키지에서 활성 계정과 권한을 검사한다.
+- 강연 구현은 `sql/10_lecture_workflow.sql`을 만족도 시드 이후 적용해 관리자 권한을 기존 역할에 연결한다. 공통 학생·프로그램·마일리지·로그와 기존 만족도 구조를 재사용한다. QR 평문은 발급 시에만 반환하고 SHA-256 해시만 저장한다. 출석 확정, 마일리지 신청·적립, 로그는 기존 `PBL_WORKFLOW.PROCESS_MILEAGE`를 호출해 한 트랜잭션으로 처리한다.
 - 만족도는 조사 종료 후 기존 진행 중 응답도 수정·제출할 수 없고, 한 학생은 조사당 하나의 응답만 가진다. 문항 추가·수정·삭제는 초안 조사에서만 허용하며 공개 후 보존한다. 답변은 점수 1~5 또는 공백이 아닌 내용이어야 하며, 수정 전후 값은 상세 이력과 `CHANGE_LOG`에 기록된다.
 - 만족도 조사 생성·공개/종료·문항 생성·수정·삭제·응답 완료를 `CHANGE_LOG`에 기록한다. 업무 패키지는 자체 COMMIT을 하지 않고 로그 실패 시 SAVEPOINT까지 되돌린다. 직접 테이블 접근 권한을 가진 동일 스키마 사용자는 패키지 검증을 우회할 수 있다.
 - 학생·TOPCIT와 만족도 통합 후 별도 빈 Oracle 스키마에서 전체 테스트를 다시 실행한다. 공통 테이블이 바뀌면 같은 절차로 재검증한다.

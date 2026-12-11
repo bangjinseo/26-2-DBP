@@ -17,9 +17,11 @@ END;
 /
 @@02_seed.sql
 @@03_satisfaction_seed.sql
+@@10_lecture_workflow.sql
 @@03_queries.sql
 @@06_satisfaction_queries.sql
 @@04_tests.sql
 @@07_satisfaction_tests.sql
 @@09_budget_cashflow_tests.sql
+@@11_lecture_workflow_tests.sql
 PROMPT DEMO COMPLETED
