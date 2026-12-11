@@ -366,3 +366,21 @@ dd {
     width: 95vw;
   }
 }
+
+
+.app-header .app-brand {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  width: 200px;
+  min-width: 200px;
+}
+
+.app-header .app-logo {
+  display: block;
+  width: 200px;
+  height: auto;
+  max-width: none;
+  flex-shrink: 0;
+  object-fit: contain;
+}

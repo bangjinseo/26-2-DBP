@@ -73,9 +73,15 @@ export function AppLayout({
   return (
     <>
       <header className="app-header">
-        <strong>SW중심대학 통합 운영 포털</strong>
-        <div>{actions}</div>
-      </header>
+  <div className="app-brand">
+    <img
+      src="/logo.svg"
+      alt="국립공주대학교 SW중심대학사업단"
+      className="app-logo"
+    />
+  </div>
+  <div>{actions}</div>
+</header>
       <div className="app-body">
         <aside>{sidebar}</aside>
         <main id="main-content">{children}</main>
