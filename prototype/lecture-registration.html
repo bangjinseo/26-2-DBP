@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src https: http://127.0.0.1:* http://localhost:*; form-action 'none'; base-uri 'none'">
+  <title>강연 참가 신청</title>
+  <style>
+    *{box-sizing:border-box}body{margin:0;background:#f2f5f8;color:#1b2935;font:15px -apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans KR",sans-serif}.wrap{max-width:640px;margin:8vh auto;padding:22px}.card{background:#fff;border:1px solid #dce4ea;border-radius:14px;padding:26px;box-shadow:0 8px 30px rgba(30,50,70,.06)}h1{font-size:23px;margin:0 0 8px}.muted{color:#74818d;font-size:13px;line-height:1.6}.meta{display:grid;gap:8px;margin:22px 0;padding:14px;border-radius:10px;background:#f6f9fb;font-size:13px}.form{display:grid;gap:14px}.form label{display:grid;gap:7px;font-size:13px;font-weight:700;color:#52616d}.form input{border:1px solid #d4dee6;border-radius:8px;padding:11px;font:inherit}.btn{border:0;border-radius:8px;background:#174f8a;color:white;padding:12px;font-weight:700;font:inherit;cursor:pointer}.btn:disabled{opacity:.55}.message{min-height:20px;color:#9a3434;font-size:13px}.ok{color:#18744b}
+  </style>
+</head>
+<body><main class="wrap"><section class="card"><h1>강연 참가 신청</h1><p class="muted">일반 참가자 신청 페이지입니다. 학생은 학교 인증이 연결된 포털에서 신청해 주세요.</p><div class="meta" id="lecture-info">강연 정보를 불러오는 중…</div><form class="form" id="registration-form"><label>이름<input id="name" maxlength="100" required autocomplete="name"></label><label>연락처 또는 이메일<input id="contact" maxlength="200" required autocomplete="email"></label><button class="btn" type="submit">참가 신청</button><div id="message" class="message" role="status"></div></form></section></main>
+<script>
+const params=new URLSearchParams(location.search),api=params.get('api')||'',lectureId=params.get('lectureId'),info=document.getElementById('lecture-info'),message=document.getElementById('message');
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+async function request(path,options={}){const r=await fetch(api+path,{...options,headers:{'content-type':'application/json',...options.headers}});const d=await r.json();if(!r.ok)throw Error(d.error||'요청을 처리하지 못했습니다.');return d}
+(async()=>{try{if(!api||!lectureId)throw Error('신청 링크가 올바르지 않습니다.');const d=await request('/api/public/lectures/'+encodeURIComponent(lectureId)),x=d.lecture,v=k=>x[k]??x[k.toUpperCase()];info.innerHTML='<strong>'+esc(v('TITLE'))+'</strong><span>'+esc(v('PROGRAM_NAME'))+'</span><span>'+new Date(v('LECTURE_START_AT')).toLocaleString('ko-KR')+' · '+esc(v('LOCATION'))+'</span><span>강사 '+esc(v('LECTURER_NAME'))+' · 정원 '+esc(v('CAPACITY'))+'명</span>'}catch(e){info.textContent=e.message;document.getElementById('registration-form').hidden=true}})();
+document.getElementById('registration-form').addEventListener('submit',async e=>{e.preventDefault();message.className='message';try{await request('/api/lectures/'+encodeURIComponent(lectureId)+'/registrations',{method:'POST',body:JSON.stringify({participantType:'GUEST',participantName:document.getElementById('name').value,contactInfo:document.getElementById('contact').value})});message.textContent='신청이 접수되었습니다.';message.classList.add('ok');e.target.reset()}catch(err){message.textContent=err.message}});
+</script></body></html>
