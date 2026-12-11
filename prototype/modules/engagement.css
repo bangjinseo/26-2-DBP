@@ -1,0 +1,70 @@
+.engagement { min-height: calc(100vh - var(--portal-topbar-height)); padding: 28px 32px 48px; background: #fff; color: var(--portal-text); }
+.engagement-heading { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; margin: 0 auto 18px; max-width: 1480px; }
+.engagement-heading h1 { margin: 4px 0; font-size: 24px; line-height: 1.3; }
+.engagement-eyebrow, .engagement-description, .engagement-muted, .engagement-hint { color: var(--portal-sub); font-size: 12px; }
+.engagement-heading-meta { color: var(--portal-sub); font-size: 12px; white-space: nowrap; }
+.engagement-tabs, .engagement-survey-tabs { display: flex; gap: 4px; margin: 0 auto; max-width: 1480px; border-bottom: 1px solid var(--portal-line); }
+.engagement-tabs button, .engagement-survey-tabs button { border: 0; border-bottom: 2px solid transparent; padding: 11px 16px; background: transparent; color: #586574; font-weight: 650; }
+.engagement-tabs button.active, .engagement-survey-tabs button.active { border-bottom-color: var(--portal-blue); color: var(--portal-blue-dark); }
+.engagement-survey-tabs { margin-top: 18px; }
+.engagement-filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; max-width: 1480px; margin: 18px auto 12px; padding: 14px; border: 1px solid var(--portal-line); background: #fafbfc; }
+.engagement-filters label, .engagement-field { display: flex; flex-direction: column; gap: 5px; color: #4e5a67; font-size: 12px; font-weight: 650; }
+.engagement-filters input, .engagement-filters select, .engagement-field input, .engagement-field select, .engagement-field textarea { min-width: 145px; height: 34px; padding: 6px 9px; border: 1px solid #cfd6de; border-radius: 3px; background: #fff; font-size: 13px; }
+.engagement-filters .engagement-search { flex: 1 1 220px; }
+.engagement-filters .engagement-search input { width: 100%; }
+.engagement-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 16px; max-width: 1480px; min-height: 50px; margin: 0 auto; padding: 7px 0; }
+.engagement-toolbar > div:first-child { display: flex; align-items: center; gap: 12px; }
+.engagement-toolbar > div:first-child span { color: var(--portal-blue-dark); font-size: 12px; }
+.engagement-toolbar-actions { display: flex; flex-wrap: wrap; gap: 7px; }
+.engagement-toolbar-actions .portal-button { padding: 6px 10px; font-size: 12px; }
+.engagement-toolbar-actions .portal-button:disabled { cursor: default; opacity: .45; }
+.engagement-text-button, .engagement-link { border: 0; padding: 0; background: transparent; color: var(--portal-blue-dark); text-align: left; }
+.engagement-text-button { font-size: 12px; }
+.engagement-link { font-weight: 650; }
+.engagement-table-wrap { max-width: 1480px; margin: 0 auto; overflow: auto; border: 1px solid var(--portal-line); }
+.engagement-table-wrap table { width: 100%; border-collapse: collapse; font-size: 12px; white-space: nowrap; }
+.engagement-table-wrap th { position: sticky; top: 0; z-index: 1; padding: 9px 11px; border-bottom: 1px solid #cfd6de; background: #f5f7f9; color: #4d5966; text-align: left; font-weight: 700; }
+.engagement-table-wrap td { padding: 9px 11px; border-bottom: 1px solid #e9edf1; vertical-align: middle; }
+.engagement-table-wrap tbody tr:hover { background: #f8fbfe; }
+.engagement-table-wrap tr:last-child td { border-bottom: 0; }
+.engagement-table-wrap .check-col, .engagement-table-wrap td:first-child { width: 36px; text-align: center; }
+.engagement-table-wrap input[type="checkbox"], .engagement-field input[type="checkbox"] { min-width: 0; width: 15px; height: 15px; margin: 0; }
+.engagement-no-rows { height: 110px; color: var(--portal-sub); text-align: center !important; }
+.engagement-status { color: #596572; }
+.engagement-status-pending { color: #a15a00; font-weight: 700; }
+.engagement-status-rejected, .engagement-status-error { color: #b33232; font-weight: 700; }
+.engagement-state { max-width: 720px; margin: 56px auto; padding: 32px; border: 1px solid var(--portal-line); color: var(--portal-sub); text-align: center; }
+.engagement-state p { margin: 8px 0; }
+.engagement-state-error { border-color: #e7c7c7; color: #8f2d2d; }
+.engagement-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.engagement-form .engagement-field { min-width: 0; }
+.engagement-form input, .engagement-form select, .engagement-form textarea { width: 100%; }
+.engagement-field input[type="file"] { height: auto; }
+.engagement-inline { flex-direction: row; align-items: center; gap: 8px; }
+.engagement-detail-grid { display: grid; grid-template-columns: 130px 1fr; gap: 0; margin: 0; }
+.engagement-detail-grid dt, .engagement-detail-grid dd { margin: 0; padding: 10px 8px; border-bottom: 1px solid #e9edf1; }
+.engagement-detail-grid dt { color: var(--portal-sub); }
+.engagement-drawer-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin: 12px 0 18px; }
+.engagement-drawer-actions > span { margin-right: auto; color: var(--portal-sub); }
+.engagement-drawer-actions .portal-button { padding: 6px 10px; font-size: 12px; }
+.portal-surface-body h3 { margin: 24px 0 10px; font-size: 14px; }
+.engagement-question-area { margin-top: 20px; padding-top: 14px; border-top: 1px solid var(--portal-line); }
+.engagement-question-area ol { padding-left: 22px; }
+.engagement-question-area li { padding: 7px 0; border-bottom: 1px solid #edf0f3; }
+.engagement-question-area form { display: grid; grid-template-columns: 2fr 1fr auto auto; align-items: end; gap: 9px; margin-top: 16px; }
+.engagement-question-area .engagement-field { min-width: 0; }
+.engagement-question-area .engagement-field input, .engagement-question-area .engagement-field select { width: 100%; }
+.engagement-error { color: #a32e2e; }
+.engagement-qr { display: grid; justify-items: center; gap: 10px; margin-top: 18px; text-align: center; }
+.engagement-qr img { width: 280px; height: 280px; border: 1px solid var(--portal-line); }
+.engagement-qr a { color: var(--portal-blue-dark); }
+
+@media (max-width: 850px) {
+  .engagement { padding: 20px 14px 34px; }
+  .engagement-heading { align-items: flex-start; }
+  .engagement-filters { align-items: stretch; }
+  .engagement-filters label { flex: 1 1 145px; }
+  .engagement-toolbar { align-items: flex-start; flex-direction: column; }
+  .engagement-form { grid-template-columns: 1fr; }
+  .engagement-question-area form { grid-template-columns: 1fr 1fr; }
+}

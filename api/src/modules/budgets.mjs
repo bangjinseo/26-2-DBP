@@ -1,0 +1,228 @@
+import { Router } from "express";
+import { rows, outNumber } from "../db.mjs";
+import { authenticated, permit } from "../security.mjs";
+import { paging, pageResult } from "../validation.mjs";
+import { id, text, date, choice, ensure, optionalText, amount, budgetStatus } from "./operations-common.mjs";
+
+const readPermissions = ["BUDGET_READ", "BUDGET_MANAGE", "EXPENSE_SUBMIT", "EXPENSE_PROCESS"];
+const bindDate = (value, name) => value ? date(value) : null;
+
+export function budgetsRouter(db) {
+  const r = Router();
+  r.use(authenticated(db));
+  r.use(permit(...readPermissions));
+
+  r.get("/meta", async (req, res) => res.json(await db.transaction(async (c) => ({
+    projects: await rows(c, "SELECT project_id,project_name,start_date,end_date,status FROM budget_project ORDER BY business_year DESC,project_name"),
+    items: await rows(c, "SELECT budget_item_id,item_code,item_name,parent_budget_item_id FROM budget_item WHERE is_active='Y' ORDER BY item_code"),
+    departments: await rows(c, "SELECT department_id,department_name FROM department WHERE is_active='Y' ORDER BY department_name"),
+    professors: await rows(c, "SELECT professor_id,name,affiliation FROM professor WHERE is_active='Y' ORDER BY name"),
+    subjects: await rows(c, "SELECT expense_subject_id,subject_name FROM expense_subject WHERE is_active='Y' ORDER BY subject_name"),
+  }))));
+
+  r.get("/items", async (req, res) => res.json({ items: await db.transaction((c) => rows(c,
+    `SELECT project_id,project_budget_id,item_code,item_name,current_amount,approved_expense,budget_balance,
+            pending_expense_count,execution_rate,total_income,actual_paid,actual_cash_balance,
+            income_data_count,payment_data_count
+       FROM v_budget_cash_summary
+      WHERE (:project IS NULL OR project_id=:project)
+      ORDER BY project_id,project_budget_id`,
+    { project: req.query.projectId ? id(req.query.projectId) : null },
+  )) }));
+
+  r.get("/history", async (req, res) => res.json(await db.transaction(async (c) => pageResult(await rows(c,
+    `SELECT h.change_history_id,h.project_budget_id,pb.budget_code,pb.budget_name,h.change_type,
+            h.source_project_budget_id,h.target_project_budget_id,h.old_amount,h.new_amount,
+            h.old_limit,h.new_limit,h.old_value,h.new_value,h.reason,h.changed_at,
+            h.changer_id,u.login_id changer_name
+       FROM budget_change_history h
+       JOIN project_budget pb ON pb.project_budget_id=h.project_budget_id
+       JOIN user_account u ON u.user_id=h.changer_id
+      WHERE (:budget IS NULL OR h.project_budget_id=:budget OR h.source_project_budget_id=:budget OR h.target_project_budget_id=:budget)
+      ORDER BY h.changed_at DESC,h.change_history_id DESC
+      OFFSET :offset ROWS FETCH NEXT :limit ROWS ONLY`,
+    { budget: req.query.budgetId ? id(req.query.budgetId) : null, ...paging(req.query) },
+  )))));
+
+  r.get("/", async (req, res) => {
+    const q = optionalText(req.query.q, 100);
+    const status = req.query.status ? budgetStatus(req.query.status) : null;
+    res.json(await db.transaction(async (c) => pageResult(await rows(c,
+      `SELECT project_budget_id,budget_code,budget_name,project_id,project_name,budget_item_id,item_code,item_name,
+              parent_budget_item_id,owner_department_id,department_name,use_start_date,use_end_date,
+              initial_amount,current_amount,spending_limit,status,display_status,input_user_id,input_user_name,
+              input_at,updated_by,updated_by_name,updated_at,approved_expense,pending_count,budget_balance,
+              adjustable_balance,execution_rate
+         FROM v_budget_management
+        WHERE (:project IS NULL OR project_id=:project)
+          AND (:code IS NULL OR UPPER(budget_code) LIKE '%'||UPPER(:code)||'%')
+          AND (:name IS NULL OR UPPER(budget_name) LIKE '%'||UPPER(:name)||'%')
+          AND (:department IS NULL OR owner_department_id=:department)
+          AND (:item IS NULL OR budget_item_id=:item)
+          AND (:status IS NULL OR status=:status)
+          AND (:updater IS NULL OR UPPER(NVL(updated_by_name,input_user_name)) LIKE '%'||UPPER(:updater)||'%')
+          AND (:from_date IS NULL OR use_end_date>=TO_DATE(:from_date,'YYYY-MM-DD'))
+          AND (:to_date IS NULL OR use_start_date<=TO_DATE(:to_date,'YYYY-MM-DD'))
+          AND (:q IS NULL OR UPPER(budget_code||' '||budget_name||' '||project_name||' '||department_name||' '||item_name) LIKE :like_q)
+        ORDER BY project_name,budget_code,project_budget_id
+        OFFSET :offset ROWS FETCH NEXT :limit ROWS ONLY`, {
+        project: req.query.projectId ? id(req.query.projectId) : null,
+        code: optionalText(req.query.budgetCode, 50),
+        name: optionalText(req.query.budgetName, 150),
+        department: req.query.departmentId ? id(req.query.departmentId) : null,
+        item: req.query.itemId ? id(req.query.itemId) : null,
+        status,
+        updater: optionalText(req.query.updatedBy, 50),
+        from_date: bindDate(req.query.from, "시작일"),
+        to_date: bindDate(req.query.to, "종료일"),
+        q, like_q: `%${(q || "").toUpperCase()}%`, ...paging(req.query),
+      },
+    ))));
+  });
+
+  r.get("/:id/transactions", async (req, res) => {
+    const type = choice(String(req.query.type || "ALL").toUpperCase(), ["ALL", "INCOME", "EXPENSE"]);
+    const status = choice(String(req.query.status || "ALL").toUpperCase(), ["ALL", "APPROVED", "PENDING", "REJECTED", "PAID", "RECEIVED"]);
+    const q = optionalText(req.query.q, 100)?.toUpperCase() || null;
+    const transactions = await db.transaction((c) => rows(c,
+      `SELECT transaction_id,project_budget_id,transaction_date,transaction_type,detail_item,manager_name,
+              transaction_description,income_amount,expense_amount,approval_status,payment_status
+         FROM v_budget_transaction
+        WHERE project_budget_id=:budget AND (:type='ALL' OR transaction_type=:type)
+          AND (:status='ALL' OR approval_status=:status OR payment_status=:status)
+          AND (:from_date IS NULL OR transaction_date>=TO_DATE(:from_date,'YYYY-MM-DD'))
+          AND (:to_date IS NULL OR transaction_date<TO_DATE(:to_date,'YYYY-MM-DD')+1)
+          AND (:q IS NULL OR UPPER(transaction_id) LIKE :like_q OR UPPER(detail_item) LIKE :like_q
+               OR UPPER(manager_name) LIKE :like_q OR UPPER(transaction_description) LIKE :like_q)
+        ORDER BY transaction_date DESC,transaction_id DESC`, {
+        budget: id(req.params.id), type, status,
+        from_date: bindDate(req.query.from, "시작일"), to_date: bindDate(req.query.to, "종료일"),
+        q, like_q: `%${q || ""}%`,
+      },
+    ));
+    res.json({ transactions });
+  });
+
+  r.post("/", permit("BUDGET_MANAGE"), async (req, res) => {
+    const result = await db.transaction((c) => c.execute(
+      `BEGIN budget_cashflow_workflow.create_budget(:actor,:project,:item,:code,:name,:department,
+         TO_DATE(:start_date,'YYYY-MM-DD'),TO_DATE(:end_date,'YYYY-MM-DD'),:amount,:limit,:status,:out_id); END;`, {
+        actor: req.user.userId, project: id(req.body.projectId), item: id(req.body.itemId),
+        code: text(req.body.budgetCode, "예산 코드", 50), name: text(req.body.budgetName, "예산명", 150),
+        department: id(req.body.departmentId), start_date: date(req.body.useStartDate), end_date: date(req.body.useEndDate),
+        amount: amount(req.body.amount), limit: amount(req.body.spendingLimit, "지출 한도"),
+        status: budgetStatus(req.body.status || "DRAFT"), out_id: outNumber(),
+      },
+    ));
+    res.status(201).json({ projectBudgetId: result.outBinds.out_id });
+  });
+
+  r.patch("/:id", permit("BUDGET_MANAGE"), async (req, res) => {
+    await db.transaction((c) => c.execute(
+      `BEGIN budget_cashflow_workflow.update_budget(:actor,:budget,:name,:department,
+         TO_DATE(:start_date,'YYYY-MM-DD'),TO_DATE(:end_date,'YYYY-MM-DD'),:amount,:limit,:status,:reason); END;`, {
+        actor: req.user.userId, budget: id(req.params.id), name: text(req.body.budgetName, "예산명", 150),
+        department: id(req.body.departmentId), start_date: date(req.body.useStartDate), end_date: date(req.body.useEndDate),
+        amount: amount(req.body.amount), limit: amount(req.body.spendingLimit, "지출 한도"),
+        status: budgetStatus(req.body.status), reason: text(req.body.reason, "변경 사유"),
+      },
+    ));
+    res.json({ message: "예산이 수정되었습니다." });
+  });
+
+  r.delete("/:id", permit("BUDGET_MANAGE"), async (req, res) => {
+    await db.transaction((c) => c.execute("BEGIN budget_cashflow_workflow.delete_budget(:actor,:budget,:reason); END;", {
+      actor: req.user.userId, budget: id(req.params.id), reason: text(req.body.reason, "삭제 사유"),
+    }));
+    res.json({ message: "예산이 삭제되었습니다." });
+  });
+
+  r.post("/:id/copy", permit("BUDGET_MANAGE"), async (req, res) => {
+    const result = await db.transaction((c) => c.execute(
+      `BEGIN budget_cashflow_workflow.copy_budget(:actor,:source,:code,:name,:department,
+         TO_DATE(:start_date,'YYYY-MM-DD'),TO_DATE(:end_date,'YYYY-MM-DD'),:reason,:out_id); END;`, {
+        actor: req.user.userId, source: id(req.params.id), code: text(req.body.budgetCode, "예산 코드", 50),
+        name: text(req.body.budgetName, "예산명", 150), department: id(req.body.departmentId),
+        start_date: date(req.body.useStartDate), end_date: date(req.body.useEndDate),
+        reason: text(req.body.reason, "복사 사유"), out_id: outNumber(),
+      },
+    ));
+    res.status(201).json({ projectBudgetId: result.outBinds.out_id });
+  });
+
+  r.post("/bulk-status", permit("BUDGET_MANAGE"), async (req, res) => {
+    ensure(Array.isArray(req.body.ids) && req.body.ids.length > 0 && req.body.ids.length <= 100, 400, "예산을 1~100건 선택하세요.");
+    const ids = req.body.ids.map(id);
+    await db.transaction(async (c) => {
+      for (const budget of ids) await c.execute(
+        "BEGIN budget_cashflow_workflow.set_budget_status(:actor,:budget,:status,:reason); END;",
+        { actor: req.user.userId, budget, status: budgetStatus(req.body.status), reason: text(req.body.reason, "상태 변경 사유") },
+      );
+    });
+    res.json({ updated: ids.length });
+  });
+
+  r.post("/transfer-item", permit("BUDGET_MANAGE"), async (req, res) => {
+    await db.transaction((c) => c.execute(
+      "BEGIN budget_cashflow_workflow.transfer_item(:actor,:source,:target,:amount,:reason); END;",
+      { actor: req.user.userId, source: id(req.body.sourceBudgetId), target: id(req.body.targetBudgetId), amount: amount(req.body.amount), reason: text(req.body.reason, "전용 사유") },
+    ));
+    res.json({ message: "예산이 전용되었습니다." });
+  });
+
+  r.post("/transfer-department", permit("BUDGET_MANAGE"), async (req, res) => {
+    const result = await db.transaction((c) => c.execute(
+      "BEGIN budget_cashflow_workflow.transfer_department(:actor,:source,:department,:amount,:reason,:target); END;",
+      { actor: req.user.userId, source: id(req.body.sourceBudgetId), department: id(req.body.departmentId), amount: amount(req.body.amount), reason: text(req.body.reason, "이관 사유"), target: outNumber() },
+    ));
+    res.status(201).json({ targetProjectBudgetId: result.outBinds.target });
+  });
+
+  return r;
+}
+
+export function budgetActionsRouter(db) {
+  const r = Router();
+  r.use(["/expenses", "/incomes", "/budget-simulations"], authenticated(db));
+  r.post("/expenses", permit("EXPENSE_SUBMIT"), async (req, res) => {
+    const result = await db.transaction((c) => c.execute(
+      `BEGIN pbl_workflow.submit_expense(:actor,:budget,:professor,:subject,TO_DATE(:expense_date,'YYYY-MM-DD'),:detail,:amount,:out_id); END;`,
+      { actor: req.user.userId, budget: id(req.body.projectBudgetId), professor: id(req.body.professorId), subject: id(req.body.subjectId), expense_date: date(req.body.expenseDate), detail: text(req.body.detail, "지출 내용", 200), amount: amount(req.body.amount), out_id: outNumber() },
+    ));
+    res.status(201).json({ expenseId: result.outBinds.out_id });
+  });
+  r.post("/expenses/:id/:action", permit("EXPENSE_PROCESS"), async (req, res, next) => {
+    if (!["approve", "reject"].includes(req.params.action)) return next();
+    await db.transaction((c) => c.execute("BEGIN pbl_workflow.process_expense(:actor,:expense,:action,:reason); END;", {
+      actor: req.user.userId, expense: id(req.params.id), action: req.params.action === "approve" ? "APPROVED" : "REJECTED", reason: text(req.body.reason, "처리 사유"),
+    }));
+    res.json({ message: "지출이 처리되었습니다." });
+  });
+  r.post("/expenses/:id/pay", permit("EXPENSE_PROCESS"), async (req, res) => {
+    await db.transaction((c) => c.execute("BEGIN budget_cashflow_workflow.update_expense_payment(:actor,:expense,'PAID',:reference,:reason); END;", {
+      actor: req.user.userId, expense: id(req.params.id), reference: optionalText(req.body.reference, 100), reason: text(req.body.reason, "지급 사유"),
+    }));
+    res.json({ message: "지급 완료로 처리되었습니다." });
+  });
+  r.post("/incomes", permit("BUDGET_MANAGE"), async (req, res) => {
+    const result = await db.transaction((c) => c.execute(
+      `BEGIN budget_cashflow_workflow.register_income(:actor,:budget,TO_DATE(:income_date,'YYYY-MM-DD'),:amount,:type,:description,:out_id); END;`,
+      { actor: req.user.userId, budget: id(req.body.projectBudgetId), income_date: date(req.body.incomeDate), amount: amount(req.body.amount), type: text(req.body.type, "수입 유형", 50), description: text(req.body.description, "수입 내용"), out_id: outNumber() },
+    ));
+    res.status(201).json({ incomeId: result.outBinds.out_id });
+  });
+  r.post("/incomes/:id/receive", permit("BUDGET_MANAGE"), async (req, res) => {
+    await db.transaction((c) => c.execute("BEGIN budget_cashflow_workflow.process_income(:actor,:income,'RECEIVED',:reason); END;", {
+      actor: req.user.userId, income: id(req.params.id), reason: text(req.body.reason, "수입 처리 사유"),
+    }));
+    res.json({ message: "입금 완료로 처리되었습니다." });
+  });
+  r.post("/budget-simulations/confirm", permit("EXPENSE_SUBMIT"), async (req, res) => {
+    const result = await db.transaction((c) => c.execute(
+      `BEGIN budget_cashflow_workflow.confirm_simulation(:actor,:budget,:professor,:subject,TO_DATE(:expense_date,'YYYY-MM-DD'),:detail,:amount,:out_id); END;`,
+      { actor: req.user.userId, budget: id(req.body.projectBudgetId), professor: id(req.body.professorId), subject: id(req.body.subjectId), expense_date: date(req.body.expenseDate), detail: text(req.body.detail, "지출 내용", 200), amount: amount(req.body.amount), out_id: outNumber() },
+    ));
+    res.status(201).json({ expenseId: result.outBinds.out_id, status: "PENDING" });
+  });
+  return r;
+}

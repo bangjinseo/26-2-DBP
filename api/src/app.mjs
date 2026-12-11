@@ -7,6 +7,10 @@ import { authRouter } from "./modules/auth.mjs";
 import { adminRouter } from "./modules/admin.mjs";
 import { studentsRouter } from "./modules/students.mjs";
 import { topcitRouter } from "./modules/topcit.mjs";
+import { budgetsRouter, budgetActionsRouter } from "./modules/budgets.mjs";
+import { publicLecturesRouter, lecturesRouter } from "./modules/lectures.mjs";
+import { mileageRouter } from "./modules/mileage.mjs";
+import { surveysRouter } from "./modules/surveys.mjs";
 export function createApp({
   db,
   origin = "https://localhost:5173",
@@ -62,9 +66,19 @@ export function createApp({
     res.json({ status: "ok" });
   });
   app.use("/api/auth", authRouter(db, sendReset));
+  // Public lecture routes still pass the origin guard. If a session cookie is
+  // supplied it is verified and used for ownership checks; actor IDs are never
+  // accepted from request bodies or headers.
+  app.use("/api", publicLecturesRouter(db));
   app.use("/api/admin", adminRouter(db));
   app.use("/api/students", studentsRouter(db));
   app.use("/api/topcit", topcitRouter(db));
+  app.use("/api/budgets", budgetsRouter(db));
+  app.use("/api/budget", budgetsRouter(db));
+  app.use("/api", budgetActionsRouter(db));
+  app.use("/api", lecturesRouter(db));
+  app.use("/api", mileageRouter(db));
+  app.use("/api", surveysRouter(db));
   app.use((req, res) =>
     res.status(404).json({ error: "요청한 API가 없습니다." }),
   );
@@ -77,10 +91,10 @@ export function createApp({
     } else if (err.errorNum === 1403) {
       status = 404;
       message = "대상 데이터가 없습니다.";
-    } else if (err.errorNum === 20001) {
+    } else if ([20001, 20051].includes(err.errorNum)) {
       status = 403;
       message = "업무 접근 권한이 없습니다.";
-    } else if (err.errorNum >= 20002 && err.errorNum <= 20019) {
+    } else if (err.errorNum >= 20002 && err.errorNum <= 20059) {
       status = 409;
       message =
         "업무 조건을 확인하세요. 이미 처리되었거나 변경 내용이 현재 정보와 충돌합니다.";

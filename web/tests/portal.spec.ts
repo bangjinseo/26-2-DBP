@@ -21,6 +21,18 @@ const master = {
     "TOPCIT_MANAGE_READ",
     "TOPCIT_MANAGE",
     "USER_MANAGE",
+    "BUDGET_READ",
+    "BUDGET_MANAGE",
+    "EXPENSE_SUBMIT",
+    "EXPENSE_PROCESS",
+    "PROGRAM_READ",
+    "LECTURE_READ",
+    "LECTURE_MANAGE",
+    "LECTURE_ATTENDANCE_CONFIRM",
+    "MILEAGE_READ",
+    "MILEAGE_PROCESS",
+    "SATISFACTION_RESULT_READ",
+    "SATISFACTION_MANAGE",
   ],
 };
 const row = {
@@ -87,6 +99,20 @@ async function mock(page: Page, user: unknown = student) {
         ],
         hasNext: false,
       };
+    } else if (u.pathname === "/api/budgets/meta") {
+      body = { projects: [], items: [], departments: [], professors: [], subjects: [] };
+    } else if (u.pathname === "/api/budgets") {
+      body = {
+        items: [{ PROJECT_BUDGET_ID: 1, BUDGET_CODE: "B-001", BUDGET_NAME: "강연 운영 예산", PROJECT_NAME: "SW중심대학", DEPARTMENT_NAME: "사업단", ITEM_NAME: "학생인건비", CURRENT_AMOUNT: 10000000, APPROVED_EXPENSE: 3000000, BUDGET_BALANCE: 7000000, EXECUTION_RATE: 30, DISPLAY_STATUS: "OPEN" }],
+        hasNext: false,
+      };
+    } else if (u.pathname === "/api/lectures") {
+      body = {
+        items: [{ LECTURE_ID: 1, PROGRAM_NAME: "SQL 특강", TITLE: "Oracle 실무 특강", LECTURER_NAME: "가상강사", LOCATION: "강당", LECTURE_START_AT: "2026-12-20T10:00:00", STATUS: "RECRUITING", REGISTRATION_COUNT: 120 }],
+        hasNext: false,
+      };
+    } else if (u.pathname === "/api/lectures/options") {
+      body = { programs: [], mileageStandards: [], professors: [] };
     } else if (route.request().method() !== "GET") {
       body = { message: "처리되었습니다." };
     }
@@ -208,4 +234,16 @@ test("mobile list does not overflow document and drawer closes with Escape", asy
     path: "test-results/mobile-list.png",
     fullPage: true,
   });
+});
+
+test("integrated budget and lecture workspaces use the common portal shell", async ({ page }) => {
+  await mock(page, master);
+  await page.goto("/");
+  await page.getByRole("button", { name: "예산 수립 및 집행", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "예산 수립 및 집행 관리" })).toBeVisible();
+  await expect(page.getByRole("cell", { name: "B-001" })).toBeVisible();
+  await page.getByRole("button", { name: "강연", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "강연 관리" })).toBeVisible();
+  await expect(page.getByRole("cell", { name: "Oracle 실무 특강" })).toBeVisible();
+  await expect(page.locator("iframe")).toHaveCount(0);
 });

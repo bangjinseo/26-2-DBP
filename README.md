@@ -155,7 +155,7 @@ Remove-Item Env:ALLOW_ORACLE_TEST
 아래는 이전 DB 과제 범위와 검증 이력이다. ‘실제 로그인 제외’ 등은 당시 범위이며 PBL4 추가 구현은 위 절을 따른다.
 
 Oracle AI Database 26ai Free와 SQL Developer의 스크립트 실행(F5)을 기준으로 한 팀 통합 실습 저장소다.
-현재 `jinseo` 브랜치는 마일리지·예산, 학생 인적사항·TOPCIT, 프로그램 만족도 구현을 통합한 상태다.
+현재 통합본은 마일리지·예산, 학생 인적사항·TOPCIT, 프로그램 만족도 구현을 포함한다.
 
 ## 공유 문서용 보고서
 
@@ -171,9 +171,11 @@ Oracle AI Database 26ai Free와 SQL Developer의 스크립트 실행(F5)을 기�
 - 공통 변경로그와 처리자 추적
 - 학생 본인 조회 범위를 검사하는 패키지 기반 조회
 - Q01~Q12
-- 마일리지 신청·적립과 예산·지출 기능은 기존 구현을 그대로 포함
+- 마일리지 신청·적립과 예산·지출 기능
+- 예산항목별 실제 수입, 승인 지출, 실제 지급 및 통합 거래 조회
+- 예산항목별 수입·지출 상세, 예산 잔액·실제 자금 잔액, 복합 필터를 보여 주는 웹 프로토타입
 
-웹 화면, 실제 로그인, 실제 개인정보, 파일 업로드, Python 애플리케이션, 운영 배포는 범위에서 제외한다.
+실제 로그인, 실제 개인정보, 파일 업로드 및 운영 배포는 범위에서 제외한다.
 
 ## 환경과 접속 전제
 
@@ -192,13 +194,19 @@ Oracle AI Database 26ai Free와 SQL Developer의 스크립트 실행(F5)을 기�
 |---:|---|---|
 | 1 | `sql/fixtures/00_common_fixture.sql` | 단독 검증용 공통·학생·TOPCIT DDL 17개 |
 | 2 | `sql/01_schema.sql` | 마일리지·예산 DDL과 전체 업무 패키지·뷰 |
-| 3 | `sql/03_satisfaction_schema.sql` | 만족도 테이블·결과 뷰·권한 확인/업무 처리 패키지 |
-| 4 | `sql/02_seed.sql` | 공통 역할·학생·TOPCIT 및 마일리지·예산 가상 데이터 |
-| 5 | `sql/03_satisfaction_seed.sql` | 만족도 권한 부여와 가상 조사·응답 데이터 |
-| 6 | `sql/03_queries.sql` | Q01~Q09와 Q12, 입력조건·예상값 |
-| 7 | `sql/06_satisfaction_queries.sql` | Q10/Q11과 만족도 공통로그 조회 |
-| 8 | `sql/04_tests.sql` | 학생·TOPCIT·마일리지·예산 오류·경계·권한·로그·롤백 자동 검증 |
-| 9 | `sql/07_satisfaction_tests.sql` | 만족도 집계·권한·마감·빈 답변·답변 변경이력 검증 |
+| 3 | `sql/08_budget_cashflow_migration.sql` | 수입·실제 지급 구조, 통합 거래 뷰와 업무 패키지 |
+| 4 | `sql/03_satisfaction_schema.sql` | 만족도 테이블·결과 뷰·권한 확인/업무 처리 패키지 |
+| 5 | `sql/02_seed.sql` | 공통 역할·학생·TOPCIT 및 마일리지·예산 가상 데이터 |
+| 6 | `sql/03_satisfaction_seed.sql` | 만족도 권한 부여와 가상 조사·응답 데이터 |
+| 7 | `sql/10_budget_operations.sql` | 예산 수립·복사·상태변경·전용·부서이관·시뮬레이션 확정 패키지 |
+| 8 | `sql/10_lecture_workflow.sql` | 강연 등록·신청·QR 출석·출석 확정·마일리지·만족도 연결 |
+| 9 | `sql/03_queries.sql` | Q01~Q09와 Q12, 입력조건·예상값 |
+| 10 | `sql/06_satisfaction_queries.sql` | Q10/Q11과 만족도 공통로그 조회 |
+| 11 | `sql/04_tests.sql` | 학생·TOPCIT·마일리지·예산 오류·경계·권한·로그·롤백 자동 검증 |
+| 12 | `sql/07_satisfaction_tests.sql` | 만족도 집계·권한·마감·빈 답변·답변 변경이력 검증 |
+| 13 | `sql/09_budget_cashflow_tests.sql` | 수입·지급·현금잔액·통합거래 조회와 롤백 검증 |
+| 14 | `sql/11_budget_operations_tests.sql` | 예산 생성·삭제차단·전용·이관·한도·시뮬레이션·로그 롤백 검증 |
+| 15 | `sql/11_lecture_workflow_tests.sql` | 강연 신청·QR·중복·권한·마일리지·롤백 검증 |
 | 선택 | `sql/05_workflow_examples.sql` | 기존 마일리지·지출 승인 전후 시연 |
 
 학생·TOPCIT 수작업 예상값과 필수 검증 대응은 [`docs/학생_TOPCIT_구현및검증.md`](docs/%ED%95%99%EC%83%9D_TOPCIT_%EA%B5%AC%ED%98%84%EB%B0%8F%EA%B2%80%EC%A6%9D.md)에 정리했다.
@@ -248,6 +256,37 @@ DDL은 암묵적으로 커밋되므로 전체 생성 스크립트는 빈 전용 
 이 방식은 실습용 패키지 경로의 접근 범위를 검증한다. 같은 스키마에 직접 테이블 `SELECT`·DML 권한이 있으면 우회할 수 있으므로 운영 환경에서는 역할별 DB 사용자, 제한 뷰, 프로시저 실행 권한만 부여하는 구성이 추가로 필요하다. 실제 로그인 신원과 `p_actor` 값의 연결은 이번 범위에 포함하지 않는다.
 
 학생 승인·반려·학적 변경과 TOPCIT 등록·수정은 업무 데이터와 `CHANGE_LOG`를 하나의 트랜잭션에서 처리한다. 로그 기록 실패 시 패키지 내부 SAVEPOINT로 해당 호출의 변경을 되돌리며, 최종 COMMIT/ROLLBACK은 호출자가 결정한다.
+
+## 예산 수입·실제 지급 정책
+
+- 기존 `EXPENSE.status`는 지출 승인 상태로 유지한다.
+- `EXPENSE.payment_status`는 실제 지급 추적 여부와 지급 완료 여부를 별도로 관리한다.
+- 기존 지출 행은 마이그레이션 시 `UNTRACKED`가 되며 실제 지급액을 임의로 0원 처리하지 않는다.
+- 실제 수입은 `INCOME`에 저장하고 `RECEIVED` 상태만 총수입에 포함한다.
+- 예산 잔액은 현재 예산에서 승인 지출을 차감하며, 실제 자금 잔액은 실제 입금액에서 지급 완료액을 차감한다.
+- 수입 데이터 또는 지급 추적 데이터가 없으면 실제 자금 잔액은 `NULL`이며 화면에서 `미집계`로 표시한다.
+- `V_BUDGET_TRANSACTION`은 수입과 지출을 통합 조회하되 원본 테이블을 변경하지 않는다.
+- 수입 처리와 지급상태 변경은 `BUDGET_CASHFLOW_WORKFLOW`에서 기능권한과 로그를 검사하고 동일 트랜잭션으로 처리한다.
+- 읽기 전용 API의 실행 방법은 [`api/README.md`](api/README.md)에 정리한다.
+
+## 웹 프로토타입 공유
+
+- 통합 진입점: [`prototype/portal.html`](prototype/portal.html)
+- 파일: [`prototype/lecture-admin-service.html`](prototype/lecture-admin-service.html)
+- 일반 참가 신청: [`prototype/lecture-registration.html`](prototype/lecture-registration.html)
+- 일반 참가 QR 체크인: [`prototype/lecture-check-in.html`](prototype/lecture-check-in.html)
+- `portal.html`은 예산 운영 화면과 기존 업무 화면을 하나의 사이드바에서 전환하며, 공통 셸은 `prototype/assets`, 업무 모듈은 `prototype/modules`에 분리한다.
+- Oracle API를 연결하려면 `api/server.mjs`를 HTTPS 환경에서 실행한 뒤 `?budgetApi=https://API주소`를 프로토타입 URL에 추가한다.
+- API를 연결하지 않으면 기존 지출 예시만 표시하고, 실제 수입·지급 금액은 임의로 0원 처리하지 않고 `미집계`로 표시한다.
+
+## 예산 운영 화면
+
+- 파일: [`prototype/budget-operations.html`](prototype/budget-operations.html)
+- 검색 패널, 선택 작업 도구 모음, 고밀도 예산 표, 오른쪽 상세 Drawer를 사용한다.
+- 예산 생성·수정·삭제·복사·전용·부서이관·상태변경과 CSV 다운로드를 제공한다.
+- 지출 승인·반려·지급, 수입 등록·입금, 집행 시뮬레이션 확정을 API와 연결한다.
+- 카드형 요약 대신 검색 결과·예산총액·승인지출·승인대기를 한 줄로 표시한다.
+- 로그인 팀이 발급한 서명 세션 토큰은 `pbl_session_token` 이름으로 브라우저 저장소에 전달한다.
 
 ## 테스트 데이터 규모
 
@@ -301,6 +340,7 @@ DDL은 암묵적으로 커밋되므로 전체 생성 스크립트는 빈 전용 
 - 마일리지·예산 코드는 `student.student_name`, `user_account.user_type`을 사용하므로 통합 정의에서 해당 계약을 보존했다.
 - 만족도 구현은 `sql/03_satisfaction_schema.sql`에서 조사·문항·응답·답변 및 답변 변경이력 테이블, 두 결과 뷰와 `SATISFACTION_WORKFLOW`를 생성한다. 시드는 실행 월에 맞춘 조사 2개와 응답 10건을 만든다.
 - 만족도 구현은 공통 사용자·역할·권한·로그 테이블을 재사용한다. `SATISFACTION_RESPOND`, `SATISFACTION_RESULT_READ`, `SATISFACTION_MANAGE` 기능권한을 역할에 연결하고, 업무 패키지에서 활성 계정과 권한을 검사한다.
+- 강연 구현은 `sql/10_lecture_workflow.sql`을 만족도 시드 이후 적용해 관리자 권한을 기존 역할에 연결한다. 공통 학생·프로그램·마일리지·로그와 기존 만족도 구조를 재사용한다. QR 평문은 발급 시에만 반환하고 SHA-256 해시만 저장한다. 출석 확정, 마일리지 신청·적립, 로그는 기존 `PBL_WORKFLOW.PROCESS_MILEAGE`를 호출해 한 트랜잭션으로 처리한다.
 - 만족도는 조사 종료 후 기존 진행 중 응답도 수정·제출할 수 없고, 한 학생은 조사당 하나의 응답만 가진다. 문항 추가·수정·삭제는 초안 조사에서만 허용하며 공개 후 보존한다. 답변은 점수 1~5 또는 공백이 아닌 내용이어야 하며, 수정 전후 값은 상세 이력과 `CHANGE_LOG`에 기록된다.
 - 만족도 조사 생성·공개/종료·문항 생성·수정·삭제·응답 완료를 `CHANGE_LOG`에 기록한다. 업무 패키지는 자체 COMMIT을 하지 않고 로그 실패 시 SAVEPOINT까지 되돌린다. 직접 테이블 접근 권한을 가진 동일 스키마 사용자는 패키지 검증을 우회할 수 있다.
 - 학생·TOPCIT와 만족도 통합 후 별도 빈 Oracle 스키마에서 전체 테스트를 다시 실행한다. 공통 테이블이 바뀌면 같은 절차로 재검증한다.
@@ -314,3 +354,5 @@ DDL은 암묵적으로 커밋되므로 전체 생성 스크립트는 빈 전용 
 - 결과: PASS 155개, `ALL TESTS PASSED`, `STUDENT/TOPCIT TESTS PASSED`, `SATISFACTION TESTS PASSED`, `DEMO COMPLETED` 확인함
 - 객체: 테이블 33개, 뷰 6개, 패키지 3개와 본문 3개 모두 VALID, `USER_ERRORS=0`임
 - 통합 실행 원문: `verification/integrated-oracle-validation-2026-10-27.txt`에 저장함
+- 2026-11-20에 추가한 수입·실제 지급 마이그레이션과 API는 정적 검사를 통과함. 로컬 Podman `gvproxy` 시작 오류로 인해 `sql/09_budget_cashflow_tests.sql`의 Oracle 실행 결과는 아직 확정하지 않음.
+- 2026-12-11 예산 운영 패키지·쓰기 API·운영 화면은 정적 검사를 통과함. Podman VM 미연결로 `sql/11_budget_operations_tests.sql`의 Oracle 실행 결과는 아직 확정하지 않음.

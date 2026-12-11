@@ -129,18 +129,45 @@ export function DataTable<T>({
   rows,
   rowKey,
   caption = "조회 결과",
+  selectedKeys,
+  onSelectionChange,
 }: {
   columns: Column<T>[];
   rows: T[];
   rowKey: (row: T) => string | number;
   caption?: string;
+  selectedKeys?: Set<string | number>;
+  onSelectionChange?: (keys: Set<string | number>) => void;
 }) {
+  const selectable = selectedKeys !== undefined && onSelectionChange;
+  const keys = rows.map(rowKey);
+  const allSelected = keys.length > 0 && keys.every((key) => selectedKeys?.has(key));
+  function toggle(key: string | number, checked: boolean) {
+    if (!selectedKeys || !onSelectionChange) return;
+    const next = new Set(selectedKeys);
+    checked ? next.add(key) : next.delete(key);
+    onSelectionChange(next);
+  }
   return rows.length ? (
     <div className="table-scroll">
       <table>
         <caption className="sr-only">{caption}</caption>
         <thead>
           <tr>
+            {selectable && (
+              <th scope="col">
+                <input
+                  type="checkbox"
+                  aria-label="현재 목록 전체 선택"
+                  checked={allSelected}
+                  onChange={(event) => {
+                    const next = new Set(selectedKeys);
+                    keys.forEach((key) => event.target.checked ? next.add(key) : next.delete(key));
+                    onSelectionChange(next);
+                  }}
+                />
+              </th>
+            )}
             {columns.map((c) => (
               <th scope="col" key={c.key}>
                 {c.header}
@@ -151,6 +178,16 @@ export function DataTable<T>({
         <tbody>
           {rows.map((r) => (
             <tr key={rowKey(r)}>
+              {selectable && (
+                <td>
+                  <input
+                    type="checkbox"
+                    aria-label={`${rowKey(r)} 선택`}
+                    checked={selectedKeys!.has(rowKey(r))}
+                    onChange={(event) => toggle(rowKey(r), event.target.checked)}
+                  />
+                </td>
+              )}
               {columns.map((c) => (
                 <td key={c.key}>{c.render(r)}</td>
               ))}

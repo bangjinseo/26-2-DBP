@@ -1,0 +1,265 @@
+import { Router } from "express";
+import QRCode from "qrcode";
+import { rows, one, outNumber } from "../db.mjs";
+import { authenticated, optionalAuthenticated, permit, master } from "../security.mjs";
+import { paging, pageResult } from "../validation.mjs";
+import { id, text, date, choice, ensure, optionalText, timestamp, token, tokenHash, csv, csvText } from "./operations-common.mjs";
+
+const readPermissions = ["LECTURE_READ", "LECTURE_MANAGE", "LECTURE_ATTENDANCE_CONFIRM"];
+
+async function lectureReader(c, user, lectureId) {
+  const allowed = await one(c,
+    `SELECT COUNT(*) allowed FROM lecture_event e WHERE e.lecture_id=:lecture AND
+      (EXISTS(SELECT 1 FROM user_account u WHERE u.user_id=:actor AND u.is_active='Y' AND u.user_type IN ('ADMIN','MASTER'))
+       OR EXISTS(SELECT 1 FROM lecture_professor_user pu WHERE pu.professor_id=e.professor_id AND pu.user_id=:actor))`,
+    { lecture: lectureId, actor: user.userId },
+  );
+  ensure(Number(allowed?.ALLOWED) === 1, 403, "담당 강연만 조회할 수 있습니다.");
+}
+
+export function publicLecturesRouter(db) {
+  const r = Router();
+  r.get("/public/lectures/:id", async (req, res) => {
+    const lecture = await db.transaction((c) => one(c,
+      `SELECT e.lecture_id,e.title,e.lecturer_name,e.location,e.lecture_start_at,e.lecture_end_at,e.capacity,
+              p.detail_program_name program_name
+         FROM lecture_event e JOIN program p ON p.program_id=e.program_id
+        WHERE e.lecture_id=:lecture AND e.status='RECRUITING'`,
+      { lecture: id(req.params.id) },
+    ));
+    ensure(lecture, 404, "현재 참가 신청을 받는 강연이 아닙니다.");
+    res.json({ lecture });
+  });
+
+  r.post("/lectures/:id/registrations", optionalAuthenticated(db), async (req, res) => {
+    const lecture = id(req.params.id);
+    const kind = choice(req.body.participantType || (req.user?.role === "STUDENT" ? "STUDENT" : "GUEST"), ["STUDENT", "GUEST"]);
+    const result = await db.transaction((c) => {
+      if (kind === "STUDENT") {
+        ensure(req.user, 401, "학생 참가 신청은 로그인이 필요합니다.");
+        const student = req.user.role === "STUDENT" ? req.user.studentId : id(req.body.studentId);
+        ensure(student, 403, "로그인 계정과 연결된 학생이 없습니다.");
+        return c.execute("BEGIN lecture_workflow.register_student(:lecture,:student,:actor,:out_id); END;", {
+          lecture, student, actor: req.user.userId, out_id: outNumber(),
+        });
+      }
+      return c.execute("BEGIN lecture_workflow.register_guest(:lecture,:name,:contact,:out_id); END;", {
+        lecture, name: text(req.body.participantName, "참가자 이름", 100),
+        contact: text(req.body.contactInfo, "연락처", 200), out_id: outNumber(),
+      });
+    });
+    res.status(201).json({ registrationId: result.outBinds.out_id });
+  });
+
+  r.post("/lectures/:id/check-in", optionalAuthenticated(db), async (req, res) => {
+    const lecture = id(req.params.id);
+    const student = req.user?.role === "STUDENT" ? req.user.studentId : null;
+    if (req.user) ensure(student, 403, "학생 계정만 본인 QR 출석을 처리할 수 있습니다.");
+    const result = await db.transaction((c) => c.execute(
+      "BEGIN lecture_workflow.check_in(:actor,:lecture,:hash,:registration,:student,:name,:contact,:out_id); END;", {
+        actor: req.user?.userId ?? null, lecture, hash: tokenHash(text(req.body.token, "QR 토큰", 100)),
+        registration: req.body.registrationId ? id(req.body.registrationId) : null,
+        student,
+        name: student ? null : text(req.body.participantName, "참가자 이름", 100),
+        contact: student ? null : text(req.body.contactInfo, "연락처", 200),
+        out_id: outNumber(),
+      },
+    ));
+    res.status(201).json({ attendanceId: result.outBinds.out_id, confirmationStatus: "PENDING" });
+  });
+  return r;
+}
+
+export function lecturesRouter(db) {
+  const r = Router();
+  r.use(["/programs", "/lectures", "/admin/lecture-logs"], authenticated(db));
+
+  r.get("/programs", permit("PROGRAM_READ", ...readPermissions), async (req, res) => {
+    const q = optionalText(req.query.q, 100);
+    res.json(await db.transaction(async (c) => pageResult(await rows(c,
+      `SELECT program_id,detail_program_name program_name,program_date,program_type,host_org
+         FROM program
+        WHERE (:q IS NULL OR UPPER(detail_program_name) LIKE :like_q)
+        ORDER BY program_date DESC,program_id DESC
+        OFFSET :offset ROWS FETCH NEXT :limit ROWS ONLY`,
+      { q, like_q: `%${(q || "").toUpperCase()}%`, ...paging(req.query) },
+    ))));
+  });
+
+  r.get("/lectures", permit(...readPermissions), async (req, res) => {
+    const q = optionalText(req.query.q, 100);
+    const status = req.query.status ? choice(req.query.status, ["DRAFT", "RECRUITING", "ATTENDANCE", "COMPLETED", "CANCELLED"]) : null;
+    res.json(await db.transaction(async (c) => pageResult(await rows(c,
+      `SELECT v.* FROM v_lecture_admin v
+        WHERE (:status IS NULL OR v.status=:status)
+          AND (:from_date IS NULL OR v.lecture_start_at>=TO_TIMESTAMP(:from_date,'YYYY-MM-DD'))
+          AND (:to_date IS NULL OR v.lecture_start_at<TO_TIMESTAMP(:to_date,'YYYY-MM-DD')+INTERVAL '1' DAY)
+          AND (:q IS NULL OR UPPER(v.title) LIKE :like_q OR UPPER(v.lecturer_name) LIKE :like_q OR UPPER(v.location) LIKE :like_q)
+          AND (EXISTS(SELECT 1 FROM user_account u WHERE u.user_id=:actor AND u.is_active='Y' AND u.user_type IN ('ADMIN','MASTER'))
+               OR EXISTS(SELECT 1 FROM lecture_event e JOIN lecture_professor_user pu ON pu.professor_id=e.professor_id
+                          WHERE e.lecture_id=v.lecture_id AND pu.user_id=:actor))
+        ORDER BY v.lecture_start_at
+        OFFSET :offset ROWS FETCH NEXT :limit ROWS ONLY`, {
+        status, from_date: req.query.from ? date(req.query.from) : null, to_date: req.query.to ? date(req.query.to) : null,
+        q, like_q: `%${(q || "").toUpperCase()}%`, actor: req.user.userId, ...paging(req.query),
+      },
+    ))));
+  });
+
+  r.get("/lectures/options", permit("LECTURE_MANAGE"), async (req, res) => res.json(await db.transaction(async (c) => ({
+    programs: await rows(c, "SELECT program_id,detail_program_name program_name,program_date FROM program ORDER BY program_date DESC"),
+    mileageStandards: await rows(c, `SELECT m.standard_id,m.program_id,m.participation_award_type,m.grant_mileage,p.detail_program_name program_name FROM mileage_standard m JOIN program p ON p.program_id=m.program_id ORDER BY m.program_id,m.standard_id`),
+    professors: await rows(c, `SELECT p.professor_id,p.name,p.affiliation,MAX(pu.user_id) user_id FROM professor p LEFT JOIN lecture_professor_user pu ON pu.professor_id=p.professor_id WHERE p.is_active='Y' GROUP BY p.professor_id,p.name,p.affiliation ORDER BY p.name`),
+  }))));
+
+  r.post("/lectures", permit("LECTURE_MANAGE"), async (req, res) => {
+    const result = await db.transaction((c) => c.execute(
+      `BEGIN lecture_workflow.create_lecture(:actor,:program,:title,:lecturer,:location,:start_at,:end_at,:capacity,:standard,:out_id); END;`, {
+        actor: req.user.userId, program: id(req.body.programId), title: text(req.body.title, "강연명", 150),
+        lecturer: text(req.body.lecturerName, "강사명", 100), location: text(req.body.location, "장소", 200),
+        start_at: timestamp(req.body.lectureStartAt, "시작 일시"), end_at: timestamp(req.body.lectureEndAt, "종료 일시"),
+        capacity: id(req.body.capacity), standard: req.body.mileageStandardId ? id(req.body.mileageStandardId) : null,
+        out_id: outNumber(),
+      },
+    ));
+    res.status(201).json({ lectureId: result.outBinds.out_id });
+  });
+
+  r.get("/lectures/:id", permit(...readPermissions), async (req, res) => {
+    const lectureId = id(req.params.id);
+    res.json(await db.transaction(async (c) => {
+      await lectureReader(c, req.user, lectureId);
+      const lecture = await one(c, "SELECT * FROM v_lecture_admin WHERE lecture_id=:lecture", { lecture: lectureId });
+      ensure(lecture, 404, "강연이 없습니다.");
+      return { lecture };
+    }));
+  });
+
+  r.patch("/lectures/:id", permit("LECTURE_MANAGE"), async (req, res) => {
+    await db.transaction((c) => c.execute(
+      `BEGIN lecture_workflow.update_lecture(:actor,:lecture,:title,:lecturer,:location,:start_at,:end_at,:capacity,:standard); END;`, {
+        actor: req.user.userId, lecture: id(req.params.id), title: text(req.body.title, "강연명", 150),
+        lecturer: text(req.body.lecturerName, "강사명", 100), location: text(req.body.location, "장소", 200),
+        start_at: timestamp(req.body.lectureStartAt, "시작 일시"), end_at: timestamp(req.body.lectureEndAt, "종료 일시"),
+        capacity: id(req.body.capacity), standard: req.body.mileageStandardId ? id(req.body.mileageStandardId) : null,
+      },
+    ));
+    res.json({ message: "강연이 수정되었습니다." });
+  });
+
+  r.post("/lectures/:id/professor", permit("LECTURE_MANAGE"), async (req, res) => {
+    ensure((req.body.professorId && req.body.userId) || (!req.body.professorId && !req.body.userId), 400, "교수와 사용자 계정을 함께 선택하세요.");
+    await db.transaction((c) => c.execute("BEGIN lecture_workflow.assign_professor(:actor,:lecture,:professor,:user_id); END;", {
+      actor: req.user.userId, lecture: id(req.params.id), professor: req.body.professorId ? id(req.body.professorId) : null, user_id: req.body.userId ? id(req.body.userId) : null,
+    }));
+    res.json({ message: "담당 교수가 변경되었습니다." });
+  });
+
+  r.post("/lectures/:id/:action", permit("LECTURE_MANAGE"), async (req, res, next) => {
+    if (!["open", "start-attendance", "cancel"].includes(req.params.action)) return next();
+    const status = { open: "RECRUITING", "start-attendance": "ATTENDANCE", cancel: "CANCELLED" }[req.params.action];
+    await db.transaction((c) => c.execute("BEGIN lecture_workflow.set_lecture_status(:actor,:lecture,:status,:reason); END;", {
+      actor: req.user.userId, lecture: id(req.params.id), status, reason: text(req.body.reason || `강연 상태 ${status}`, "변경 사유"),
+    }));
+    res.json({ message: "강연 상태가 변경되었습니다." });
+  });
+
+  r.get("/lectures/:id/registrations", permit("LECTURE_MANAGE", "LECTURE_ATTENDANCE_CONFIRM"), async (req, res) => {
+    const lecture = id(req.params.id);
+    const registrations = await db.transaction((c) => rows(c,
+      `SELECT r.registration_id,r.lecture_id,r.student_id,r.participant_name,r.participant_type,r.contact_info,
+              r.registered_at,r.status,a.attendance_id,a.checked_at,a.attendance_type,a.confirmation_status,
+              a.is_unregistered,a.confirmed_by,a.confirmed_at
+         FROM lecture_registration r LEFT JOIN lecture_attendance a
+           ON a.lecture_id=r.lecture_id AND a.registration_id=r.registration_id
+        WHERE r.lecture_id=:lecture ORDER BY r.registered_at`, { lecture },
+    ));
+    if (String(req.query.format).toLowerCase() === "csv") {
+      const headers = ["REGISTRATION_ID", "STUDENT_ID", "PARTICIPANT_NAME", "PARTICIPANT_TYPE", "CONTACT_INFO", "REGISTERED_AT", "STATUS", "CHECKED_AT", "CONFIRMATION_STATUS"];
+      return res.type("text/csv").attachment(`lecture-${lecture}-registrations.csv`).send(csvText(headers, registrations));
+    }
+    res.json({ registrations });
+  });
+
+  r.post("/lectures/:id/registrations/import", permit("LECTURE_MANAGE"), async (req, res) => {
+    const lecture = id(req.params.id), entries = csv(String(req.body.csv || ""));
+    const results = await db.transaction(async (c) => {
+      const output = [];
+      for (const [index, entry] of entries.entries()) {
+        try {
+          const result = entry.student_id
+            ? await c.execute("BEGIN lecture_workflow.register_student(:lecture,:student,:actor,:out_id); END;", { lecture, student: id(entry.student_id), actor: req.user.userId, out_id: outNumber() })
+            : await c.execute("BEGIN lecture_workflow.register_guest(:lecture,:name,:contact,:out_id); END;", { lecture, name: text(entry.participant_name || entry.name, "참가자 이름", 100), contact: text(entry.contact_info || entry.contact, "연락처", 200), out_id: outNumber() });
+          output.push({ row: index + 2, registrationId: result.outBinds.out_id, status: "IMPORTED" });
+        } catch (error) {
+          output.push({ row: index + 2, status: "REJECTED", error: error.errorNum ? `DB-${Math.abs(error.errorNum)}` : "INVALID_ROW" });
+        }
+      }
+      return output;
+    });
+    res.json({ results });
+  });
+
+  r.post("/lectures/:id/qr", permit("LECTURE_MANAGE"), async (req, res) => {
+    const lecture = id(req.params.id), ttl = Math.min(120, Math.max(1, Number(req.body.ttlMinutes || 15)));
+    ensure(Number.isInteger(ttl), 400, "QR 유효시간을 확인하세요.");
+    const rawToken = token();
+    const base = process.env.PUBLIC_APP_BASE || process.env.APP_ORIGIN || "https://localhost:5173";
+    const checkInUrl = new URL(`/public/lectures/${lecture}/check-in?token=${encodeURIComponent(rawToken)}`, base).toString();
+    const qrDataUrl = await QRCode.toDataURL(checkInUrl, { errorCorrectionLevel: "M", margin: 2, width: 280 });
+    const result = await db.transaction((c) => c.execute(
+      "BEGIN lecture_workflow.issue_qr(:actor,:lecture,:hash,:expires,:out_id); END;",
+      { actor: req.user.userId, lecture, hash: tokenHash(rawToken), expires: new Date(Date.now() + ttl * 60000), out_id: outNumber() },
+    ));
+    res.status(201).json({ tokenId: result.outBinds.out_id, token: rawToken, checkInUrl, qrDataUrl, expiresInMinutes: ttl });
+  });
+
+  r.patch("/lectures/:lectureId/qr/:tokenId", permit("LECTURE_MANAGE"), async (req, res) => {
+    ensure(typeof req.body.active === "boolean", 400, "QR 활성화 여부를 확인하세요.");
+    await db.transaction((c) => c.execute("BEGIN lecture_workflow.set_qr_active(:actor,:lecture,:token,:active); END;", {
+      actor: req.user.userId, lecture: id(req.params.lectureId), token: id(req.params.tokenId), active: req.body.active ? "Y" : "N",
+    }));
+    res.json({ message: "QR 상태가 변경되었습니다." });
+  });
+
+  r.get("/lectures/:id/attendance", permit("LECTURE_ATTENDANCE_CONFIRM", "LECTURE_MANAGE"), async (req, res) => {
+    const attendance = await db.transaction((c) => rows(c,
+      `SELECT a.attendance_id,a.lecture_id,a.registration_id,a.student_id,a.is_unregistered,
+              r.participant_name,r.participant_type,r.contact_info,a.checked_at,a.attendance_type,
+              a.confirmation_status,a.confirmed_by,a.confirmed_at
+         FROM lecture_attendance a JOIN lecture_registration r ON r.registration_id=a.registration_id
+        WHERE a.lecture_id=:lecture ORDER BY a.checked_at`, { lecture: id(req.params.id) },
+    ));
+    res.json({ attendance });
+  });
+
+  r.post("/lectures/:lectureId/attendance/:attendanceId/review", permit("LECTURE_ATTENDANCE_CONFIRM"), async (req, res) => {
+    await db.transaction((c) => c.execute("BEGIN lecture_workflow.review_attendance(:actor,:attendance,:action,:reason); END;", {
+      actor: req.user.userId, attendance: id(req.params.attendanceId),
+      action: choice(req.body.action, ["CONFIRMED", "REJECTED"]), reason: text(req.body.reason, "검토 사유"),
+    }));
+    res.json({ message: "출석이 검토되었습니다." });
+  });
+
+  r.post("/lectures/:id/confirm-attendance", permit("LECTURE_ATTENDANCE_CONFIRM"), async (req, res) => {
+    await db.transaction((c) => c.execute("BEGIN lecture_workflow.confirm_attendance(:actor,:lecture); END;", { actor: req.user.userId, lecture: id(req.params.id) }));
+    res.json({ message: "출석이 확정되었습니다." });
+  });
+
+  r.get("/admin/lecture-logs", master, async (req, res) => {
+    const lecture = req.query.lectureId ? id(req.query.lectureId) : null;
+    const logs = await db.transaction((c) => rows(c,
+      `SELECT l.log_id,l.actor_user_id,l.target_type,l.target_id,l.action_type,
+              DBMS_LOB.SUBSTR(l.old_value,1000,1) old_value,DBMS_LOB.SUBSTR(l.new_value,1000,1) new_value,
+              l.processed_at,l.reason
+         FROM change_log l
+        WHERE (l.target_type='LECTURE' AND (:lecture IS NULL OR l.target_id=:lecture))
+           OR (l.target_type='LECTURE_MILEAGE' AND (:lecture IS NULL OR l.target_id=:lecture))
+           OR (l.target_type='LECTURE_QR' AND (:lecture IS NULL OR l.target_id IN (SELECT token_id FROM lecture_qr_token WHERE lecture_id=:lecture)))
+           OR (l.target_type='LECTURE_ATTENDANCE' AND (:lecture IS NULL OR l.target_id IN (SELECT attendance_id FROM lecture_attendance WHERE lecture_id=:lecture)))
+        ORDER BY l.processed_at DESC,l.log_id DESC`, { lecture },
+    ));
+    res.json({ logs });
+  });
+  return r;
+}

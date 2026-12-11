@@ -13,6 +13,8 @@ import { request, mutate, ApiError } from "./api";
 import { Auth } from "./pages/Auth";
 import { PortalPage } from "./pages/PortalPage";
 import { EditForm } from "./pages/Forms";
+import { BudgetPage } from "./pages/BudgetPage";
+import { EngagementPage, PublicLecturePage } from "./pages/EngagementPage";
 export const menu = [
   {
     id: "students",
@@ -31,8 +33,41 @@ export const menu = [
   },
   { id: "signups", label: "가입 승인", permissions: ["USER_MANAGE"] },
   { id: "users", label: "사용자 관리", permissions: ["USER_MANAGE"] },
+  {
+    id: "budget",
+    label: "예산 수립 및 집행",
+    permissions: ["BUDGET_READ", "BUDGET_MANAGE", "EXPENSE_SUBMIT", "EXPENSE_PROCESS"],
+  },
+  {
+    id: "programs",
+    label: "프로그램",
+    permissions: ["PROGRAM_READ", "LECTURE_READ", "LECTURE_MANAGE"],
+  },
+  {
+    id: "lectures",
+    label: "강연",
+    permissions: ["LECTURE_READ", "LECTURE_MANAGE"],
+  },
+  {
+    id: "attendance",
+    label: "출석",
+    permissions: ["LECTURE_ATTENDANCE_CONFIRM", "LECTURE_MANAGE"],
+  },
+  {
+    id: "mileage",
+    label: "마일리지",
+    permissions: ["MILEAGE_READ", "MILEAGE_PROCESS"],
+  },
+  {
+    id: "surveys",
+    label: "만족도",
+    permissions: ["SATISFACTION_RESPOND", "SATISFACTION_RESULT_READ", "SATISFACTION_MANAGE"],
+  },
 ];
 export function App() {
+  const publicMatch = location.pathname.match(/^\/public\/lectures\/(\d+)\/(register|check-in)$/);
+  if (publicMatch)
+    return <PublicLecturePage lectureId={Number(publicMatch[1])} mode={publicMatch[2] as "register" | "check-in"} />;
   const [resetRequested] = useState(() => location.hash.startsWith("#reset="));
   const [user, setUser] = useState<User | null>(null),
     [loading, setLoading] = useState(true),
@@ -89,7 +124,13 @@ export function App() {
         }
       >
         {current ? (
-          <PortalPage key={current} pageId={current} user={user} />
+          current === "budget" ? (
+            <BudgetPage user={user} />
+          ) : ["programs", "lectures", "attendance", "mileage", "surveys"].includes(current) ? (
+            <EngagementPage key={current} pageId={current} user={user} />
+          ) : (
+            <PortalPage key={current} pageId={current} user={user} />
+          )
         ) : (
           <EmptyState message="로그인되었습니다. 현재 부여된 업무 권한이 없습니다. 관리자에게 문의하세요." />
         )}

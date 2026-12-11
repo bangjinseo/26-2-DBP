@@ -11,6 +11,7 @@ export type Field = {
   min?: number;
   max?: number;
   maxLength?: number;
+  multiline?: boolean;
 };
 export type FormSpec = {
   title: string;
@@ -37,6 +38,14 @@ export function Fields({ fields }: { fields: Field[] }) {
                 </option>
               ))}
             </select>
+          ) : f.multiline ? (
+            <textarea
+              name={f.name}
+              defaultValue={f.value}
+              maxLength={f.maxLength ?? 2000}
+              required={f.required !== false}
+              rows={5}
+            />
           ) : (
             <input
               name={f.name}

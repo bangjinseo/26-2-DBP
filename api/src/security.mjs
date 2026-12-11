@@ -54,23 +54,35 @@ export async function loadUser(c, userId) {
     permissions: permissions.map((p) => p.FUNCTION_CODE),
   };
 }
+async function userFromAccessCookie(db, value) {
+  ensure(
+    typeof value === "string" && value.length === 43,
+    401,
+    "로그인이 필요합니다.",
+  );
+  return db.transaction(async (c) => {
+    const s = await one(
+      c,
+      `SELECT user_id FROM auth_session WHERE token_hash=:hash AND revoked_at IS NULL AND expires_at>SYS_EXTRACT_UTC(SYSTIMESTAMP) AND refresh_expires_at>SYS_EXTRACT_UTC(SYSTIMESTAMP)`,
+      { hash: digest(value) },
+    );
+    ensure(s, 401, "세션이 만료되었습니다.");
+    return loadUser(c, s.USER_ID);
+  });
+}
 export function authenticated(db) {
   return async (req, res, next) => {
+    req.user = await userFromAccessCookie(db, req.cookies["__Host-portal"]);
+    next();
+  };
+}
+// Public lecture registration/check-in accepts guests, but validates a supplied
+// portal cookie exactly like an authenticated route. Invalid cookies never fall
+// back to guest access.
+export function optionalAuthenticated(db) {
+  return async (req, res, next) => {
     const value = req.cookies["__Host-portal"];
-    ensure(
-      typeof value === "string" && value.length === 43,
-      401,
-      "로그인이 필요합니다.",
-    );
-    req.user = await db.transaction(async (c) => {
-      const s = await one(
-        c,
-        `SELECT user_id FROM auth_session WHERE token_hash=:hash AND revoked_at IS NULL AND expires_at>SYS_EXTRACT_UTC(SYSTIMESTAMP) AND refresh_expires_at>SYS_EXTRACT_UTC(SYSTIMESTAMP)`,
-        { hash: digest(value) },
-      );
-      ensure(s, 401, "세션이 만료되었습니다.");
-      return loadUser(c, s.USER_ID);
-    });
+    req.user = value ? await userFromAccessCookie(db, value) : null;
     next();
   };
 }

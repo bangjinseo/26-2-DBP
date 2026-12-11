@@ -16,7 +16,8 @@
     "express-rate-limit": "^8.2.1",
     "helmet": "^8.1.0",
     "nodemailer": "^10.6.6",
-    "oracledb": "26.0.0"
+    "oracledb": "26.0.0",
+    "qrcode": "^1.5.4"
   },
   "devDependencies": {
     "supertest": "^7.1.4"

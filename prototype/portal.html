@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; frame-src 'self'; connect-src http://127.0.0.1:* http://localhost:* https:; img-src 'self' data:; object-src 'none'; base-uri 'none'">
+  <title>SW중심대학 통합 운영 포털</title>
+  <link rel="stylesheet" href="assets/portal.css">
+</head>
+<body>
+  <div class="portal-shell">
+    <header class="portal-topbar">
+      <button class="portal-menu-button" id="portal-menu-button" type="button" aria-label="메뉴 열기">메뉴</button>
+      <a class="portal-brand" href="#budget-overview">SW중심대학 통합 운영 포털</a>
+      <div class="portal-session">
+        <span id="portal-connection">API 확인 전</span>
+        <span class="portal-divider" aria-hidden="true"></span>
+        <strong id="portal-user">로그인 사용자</strong>
+      </div>
+    </header>
+
+    <div class="portal-layout">
+      <aside class="portal-sidebar" id="portal-sidebar" aria-label="업무 메뉴">
+        <nav id="portal-navigation"></nav>
+        <div class="portal-sidebar-foot">
+          <span>운영 환경</span>
+          <strong id="portal-role">권한 확인 중</strong>
+        </div>
+      </aside>
+
+      <main class="portal-main" id="portal-main" tabindex="-1">
+        <div class="portal-loading" id="portal-loading">화면을 불러오는 중</div>
+        <div id="portal-module-root"></div>
+      </main>
+    </div>
+  </div>
+
+  <div id="portal-overlay"></div>
+  <div class="portal-toast" id="portal-toast" hidden></div>
+  <script type="module" src="assets/portal-app.js"></script>
+</body>
+</html>

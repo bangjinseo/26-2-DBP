@@ -444,3 +444,107 @@ test("legacy fake hash cannot authenticate against timing dummy", async () => {
     .expect(401);
   assert.ok(!h.calls.some((x) => x.sql.includes("INSERT INTO auth_session")));
 });
+
+test("budget mutation uses authenticated actor and ignores forged actor fields", async () => {
+  const h = harness(
+    { USER_ID: 2, USER_TYPE: "ADMIN" },
+    ["BUDGET_READ", "BUDGET_MANAGE"],
+    (sql, binds) => {
+      if (sql.includes("budget_cashflow_workflow.create_budget")) {
+        assert.equal(binds.actor, 2);
+        assert.notEqual(binds.actor, 999);
+        return { outBinds: { out_id: 71 } };
+      }
+      return { rows: [] };
+    },
+  );
+  const response = await h.req("post", "/budgets", {
+    actor: 999,
+    projectId: 1,
+    itemId: 1,
+    budgetCode: "B-NEW",
+    budgetName: "신규 예산",
+    departmentId: 1,
+    useStartDate: "2026-01-01",
+    useEndDate: "2026-12-31",
+    amount: 1000000,
+    spendingLimit: 1000000,
+    status: "DRAFT",
+  }).expect(201);
+  assert.equal(response.body.projectBudgetId, 71);
+});
+
+test("budget write is denied without function permission", async () => {
+  const h = harness({ USER_ID: 2, USER_TYPE: "ADMIN" }, ["BUDGET_READ"]);
+  await h.req("post", "/budgets", {}).expect(403);
+  assert.ok(!h.calls.some((call) => call.sql.includes("create_budget")));
+});
+
+test("anonymous guest lecture registration remains public and has no actor override", async () => {
+  const h = harness(undefined, undefined, (sql, binds) => {
+    if (sql.includes("lecture_workflow.register_guest")) {
+      assert.equal("actor" in binds, false);
+      return { outBinds: { out_id: 81 } };
+    }
+    return { rows: [] };
+  });
+  const response = await supertest(h.app)
+    .post("/api/lectures/1/registrations")
+    .set("Origin", origin)
+    .send({ participantType: "GUEST", participantName: "일반 참가자", contactInfo: "010-0000-0000", actor: 999 })
+    .expect(201);
+  assert.equal(response.body.registrationId, 81);
+});
+
+test("student lecture registration uses session-owned student id", async () => {
+  const h = harness(undefined, ["LECTURE_READ"], (sql, binds) => {
+    if (sql.includes("lecture_workflow.register_student")) {
+      assert.equal(binds.actor, 101);
+      assert.equal(binds.student, 1);
+      return { outBinds: { out_id: 82 } };
+    }
+    return { rows: [] };
+  });
+  await h.req("post", "/lectures/1/registrations", {
+    participantType: "STUDENT",
+    studentId: 999,
+    actor: 999,
+  }).expect(201);
+});
+
+test("simulation confirmation creates one package call with session actor", async () => {
+  const h = harness(
+    { USER_ID: 2, USER_TYPE: "ADMIN" },
+    ["EXPENSE_SUBMIT"],
+    (sql, binds) => {
+      if (sql.includes("budget_cashflow_workflow.confirm_simulation")) {
+        assert.equal(binds.actor, 2);
+        return { outBinds: { out_id: 91 } };
+      }
+      return { rows: [] };
+    },
+  );
+  const response = await h.req("post", "/budget-simulations/confirm", {
+    projectBudgetId: 1,
+    professorId: 1,
+    subjectId: 1,
+    expenseDate: "2026-12-12",
+    detail: "강연 운영비",
+    amount: 100000,
+    actor: 999,
+  }).expect(201);
+  assert.equal(response.body.status, "PENDING");
+  assert.equal(h.calls.filter((call) => call.sql.includes("confirm_simulation")).length, 1);
+});
+
+test("survey response always uses logged-in student ownership", async () => {
+  const h = harness(undefined, ["SATISFACTION_RESPOND"], (sql, binds) => {
+    if (sql.includes("satisfaction_workflow.start_response")) {
+      assert.equal(binds.actor, 101);
+      assert.equal(binds.student, 1);
+      return { outBinds: { out_id: 101 } };
+    }
+    return { rows: [] };
+  });
+  await h.req("post", "/surveys/2/responses", { studentId: 999, actor: 999 }).expect(201);
+});
