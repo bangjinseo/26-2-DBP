@@ -44,13 +44,15 @@ Oracle AI Database 26ai Free와 SQL Developer의 스크립트 실행(F5)을 기�
 | 4 | `sql/03_satisfaction_schema.sql` | 만족도 테이블·결과 뷰·권한 확인/업무 처리 패키지 |
 | 5 | `sql/02_seed.sql` | 공통 역할·학생·TOPCIT 및 마일리지·예산 가상 데이터 |
 | 6 | `sql/03_satisfaction_seed.sql` | 만족도 권한 부여와 가상 조사·응답 데이터 |
-| 7 | `sql/10_lecture_workflow.sql` | 강연 등록·신청·QR 출석·출석 확정·마일리지·만족도 연결 |
-| 8 | `sql/03_queries.sql` | Q01~Q09와 Q12, 입력조건·예상값 |
-| 9 | `sql/06_satisfaction_queries.sql` | Q10/Q11과 만족도 공통로그 조회 |
-| 10 | `sql/04_tests.sql` | 학생·TOPCIT·마일리지·예산 오류·경계·권한·로그·롤백 자동 검증 |
-| 11 | `sql/07_satisfaction_tests.sql` | 만족도 집계·권한·마감·빈 답변·답변 변경이력 검증 |
-| 12 | `sql/09_budget_cashflow_tests.sql` | 수입·지급·현금잔액·통합거래 조회와 롤백 검증 |
-| 13 | `sql/11_lecture_workflow_tests.sql` | 강연 신청·QR·중복·권한·마일리지·롤백 검증 |
+| 7 | `sql/10_budget_operations.sql` | 예산 수립·복사·상태변경·전용·부서이관·시뮬레이션 확정 패키지 |
+| 8 | `sql/10_lecture_workflow.sql` | 강연 등록·신청·QR 출석·출석 확정·마일리지·만족도 연결 |
+| 9 | `sql/03_queries.sql` | Q01~Q09와 Q12, 입력조건·예상값 |
+| 10 | `sql/06_satisfaction_queries.sql` | Q10/Q11과 만족도 공통로그 조회 |
+| 11 | `sql/04_tests.sql` | 학생·TOPCIT·마일리지·예산 오류·경계·권한·로그·롤백 자동 검증 |
+| 12 | `sql/07_satisfaction_tests.sql` | 만족도 집계·권한·마감·빈 답변·답변 변경이력 검증 |
+| 13 | `sql/09_budget_cashflow_tests.sql` | 수입·지급·현금잔액·통합거래 조회와 롤백 검증 |
+| 14 | `sql/11_budget_operations_tests.sql` | 예산 생성·삭제차단·전용·이관·한도·시뮬레이션·로그 롤백 검증 |
+| 15 | `sql/11_lecture_workflow_tests.sql` | 강연 신청·QR·중복·권한·마일리지·롤백 검증 |
 | 선택 | `sql/05_workflow_examples.sql` | 기존 마일리지·지출 승인 전후 시연 |
 
 학생·TOPCIT 수작업 예상값과 필수 검증 대응은 [`docs/학생_TOPCIT_구현및검증.md`](docs/%ED%95%99%EC%83%9D_TOPCIT_%EA%B5%AC%ED%98%84%EB%B0%8F%EA%B2%80%EC%A6%9D.md)에 정리했다.
@@ -122,6 +124,15 @@ DDL은 암묵적으로 커밋되므로 전체 생성 스크립트는 빈 전용 
 - Oracle API를 연결하려면 `api/server.mjs`를 HTTPS 환경에서 실행한 뒤 `?budgetApi=https://API주소`를 프로토타입 URL에 추가한다.
 - API를 연결하지 않으면 기존 지출 예시만 표시하고, 실제 수입·지급 금액은 임의로 0원 처리하지 않고 `미집계`로 표시한다.
 
+## 예산 운영 화면
+
+- 파일: [`prototype/budget-operations.html`](prototype/budget-operations.html)
+- 검색 패널, 선택 작업 도구 모음, 고밀도 예산 표, 오른쪽 상세 Drawer를 사용한다.
+- 예산 생성·수정·삭제·복사·전용·부서이관·상태변경과 CSV 다운로드를 제공한다.
+- 지출 승인·반려·지급, 수입 등록·입금, 집행 시뮬레이션 확정을 API와 연결한다.
+- 카드형 요약 대신 검색 결과·예산총액·승인지출·승인대기를 한 줄로 표시한다.
+- 로그인 팀이 발급한 서명 세션 토큰은 `pbl_session_token` 이름으로 브라우저 저장소에 전달한다.
+
 ## 테스트 데이터 규모
 
 | 대상 | 규모 |
@@ -189,3 +200,4 @@ DDL은 암묵적으로 커밋되므로 전체 생성 스크립트는 빈 전용 
 - 객체: 테이블 33개, 뷰 6개, 패키지 3개와 본문 3개 모두 VALID, `USER_ERRORS=0`임
 - 통합 실행 원문: `verification/integrated-oracle-validation-2026-10-27.txt`에 저장함
 - 2026-11-20에 추가한 수입·실제 지급 마이그레이션과 API는 정적 검사를 통과함. 로컬 Podman `gvproxy` 시작 오류로 인해 `sql/09_budget_cashflow_tests.sql`의 Oracle 실행 결과는 아직 확정하지 않음.
+- 2026-12-11 예산 운영 패키지·쓰기 API·운영 화면은 정적 검사를 통과함. Podman VM 미연결로 `sql/11_budget_operations_tests.sql`의 Oracle 실행 결과는 아직 확정하지 않음.

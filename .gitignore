@@ -3,6 +3,8 @@
 .env
 .env.*
 !.env.example
+!**/.env.example
+!.env.example
 connections*.json
 local/
 tmp/
