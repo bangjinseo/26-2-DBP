@@ -148,6 +148,8 @@ async function onClick(event) {
       case 'attendance-confirm': showConfirmAttendanceModal(action.dataset.lecture); break;
       case 'registration-import': showImportModal(action.dataset.lecture); break;
       case 'registration-export': await downloadApi(`/api/lectures/${action.dataset.lecture}/registrations?format=csv`); break;
+      case 'registration-link': showRegistrationLink(action.dataset.lecture); break;
+      case 'copy-registration-link': await copyRegistrationLink(action.dataset.url); break;
       case 'mileage-create': await createMileage(); break;
       case 'mileage-revoke': showRevokeModal(); break;
       case 'mileage-history': await showMileageHistory(); break;
@@ -246,7 +248,7 @@ async function showAttendanceDrawer(lectureId) {
     api(`/api/lectures/${lectureId}/registrations`), api(`/api/lectures/${lectureId}/attendance`), api(`/api/lectures/${lectureId}`)
   ]);
   const regs = regResult.registrations || []; const attendance = attendanceResult.attendance || []; const lecture = detailResult.lecture || {};
-  const body = `<div class="engagement-drawer-actions"><span>신청 ${regs.length}명 · 출석 ${attendance.length}명</span><button class="portal-button" data-action="registration-import" data-lecture="${lectureId}">CSV 불러오기</button><button class="portal-button" data-action="registration-export" data-lecture="${lectureId}">명단 다운로드</button><button class="portal-button" data-action="qr-create" data-lecture="${lectureId}">QR 활성화</button>${lecture.STATUS === 'RECRUITING' ? `<button class="portal-button" data-action="start-attendance" data-id="${lectureId}">출석 확인 시작</button>` : ''}<button class="portal-button primary" data-action="attendance-confirm" data-lecture="${lectureId}">출석 확정</button></div><h3>참가 신청자</h3><div class="engagement-table-wrap"><table><thead><tr><th>참가자</th><th>구분</th><th>신청일</th><th>출석 상태</th></tr></thead><tbody>${regs.length ? regs.map(r => `<tr><td>${esc(r.PARTICIPANT_NAME || r.STUDENT_ID)}</td><td>${esc(r.PARTICIPANT_TYPE)}</td><td>${esc(date(r.REGISTERED_AT))}</td><td>${r.CONFIRMATION_STATUS ? status(r.CONFIRMATION_STATUS) : '미출석'}</td></tr>`).join('') : noRows(4, '신청자가 없습니다.')}</tbody></table></div><h3>출석 기록 및 검토</h3><div class="engagement-table-wrap"><table><thead><tr><th>참가자</th><th>출석 방식</th><th>체크인</th><th>검토 상태</th><th>작업</th></tr></thead><tbody>${attendance.length ? attendance.map(a => `<tr><td>${esc(a.PARTICIPANT_NAME || a.STUDENT_ID)}</td><td>${esc(a.ATTENDANCE_TYPE)}</td><td>${esc(date(a.CHECKED_AT))}</td><td>${status(a.CONFIRMATION_STATUS)}${a.IS_UNREGISTERED === 'Y' ? '<div class="engagement-muted">미신청 출석</div>' : ''}</td><td>${a.CONFIRMATION_STATUS === 'PENDING' ? `<button class="engagement-text-button" data-action="attendance-review" data-lecture="${lectureId}" data-attendance="${a.ATTENDANCE_ID}">검토</button>` : '—'}</td></tr>`).join('') : noRows(5, '출석 기록이 없습니다.')}</tbody></table></div>`;
+  const body = `<div class="engagement-drawer-actions"><span>신청 ${regs.length}명 · 출석 ${attendance.length}명</span>${lecture.STATUS === 'RECRUITING' ? `<button class="portal-button" data-action="registration-link" data-lecture="${lectureId}">신청 링크</button>` : ''}<button class="portal-button" data-action="registration-import" data-lecture="${lectureId}">CSV 불러오기</button><button class="portal-button" data-action="registration-export" data-lecture="${lectureId}">명단 다운로드</button><button class="portal-button" data-action="qr-create" data-lecture="${lectureId}">QR 활성화</button>${lecture.STATUS === 'RECRUITING' ? `<button class="portal-button" data-action="start-attendance" data-id="${lectureId}">출석 확인 시작</button>` : ''}<button class="portal-button primary" data-action="attendance-confirm" data-lecture="${lectureId}">출석 확정</button></div><h3>참가 신청자</h3><div class="engagement-table-wrap"><table><thead><tr><th>참가자</th><th>구분</th><th>신청일</th><th>출석 상태</th></tr></thead><tbody>${regs.length ? regs.map(r => `<tr><td>${esc(r.PARTICIPANT_NAME || r.STUDENT_ID)}</td><td>${esc(r.PARTICIPANT_TYPE)}</td><td>${esc(date(r.REGISTERED_AT))}</td><td>${r.CONFIRMATION_STATUS ? status(r.CONFIRMATION_STATUS) : '미출석'}</td></tr>`).join('') : noRows(4, '신청자가 없습니다.')}</tbody></table></div><h3>출석 기록 및 검토</h3><div class="engagement-table-wrap"><table><thead><tr><th>참가자</th><th>출석 방식</th><th>체크인</th><th>검토 상태</th><th>작업</th></tr></thead><tbody>${attendance.length ? attendance.map(a => `<tr><td>${esc(a.PARTICIPANT_NAME || a.STUDENT_ID)}</td><td>${esc(a.ATTENDANCE_TYPE)}</td><td>${esc(date(a.CHECKED_AT))}</td><td>${status(a.CONFIRMATION_STATUS)}${a.IS_UNREGISTERED === 'Y' ? '<div class="engagement-muted">미신청 출석</div>' : ''}</td><td>${a.CONFIRMATION_STATUS === 'PENDING' ? `<button class="engagement-text-button" data-action="attendance-review" data-lecture="${lectureId}" data-attendance="${a.ATTENDANCE_ID}">검토</button>` : '—'}</td></tr>`).join('') : noRows(5, '출석 기록이 없습니다.')}</tbody></table></div>`;
   const panel = openDrawer(esc(lecture.TITLE || '참가 신청자 및 출석'), body);
 }
 
@@ -265,6 +267,16 @@ async function showQrModal(lectureId) {
       modal.querySelector('[data-action="disable-qr"]').addEventListener('click', async ev => { try { await api(`/api/lectures/${lectureId}/qr/${result.tokenId}`, { method: 'PATCH', body: JSON.stringify({ active: false }) }); ev.currentTarget.disabled = true; ctx.toast('QR을 비활성화했습니다.'); } catch (err) { ctx.toast(err.message, true); } });
     } catch (error) { ctx.toast(error.message, true); }
   });
+}
+
+function showRegistrationLink(lectureId) {
+  const url = new URL('../lecture-registration.html', import.meta.url);
+  url.searchParams.set('api', ctx.apiBase); url.searchParams.set('lectureId', lectureId);
+  openModal('참가 신청 링크', `<label class="engagement-field">공개 신청 주소<input readonly value="${esc(url.href)}"></label><p class="engagement-hint">링크가 있는 참가자는 관리자 포털 로그인 없이 신청할 수 있습니다.</p>`, `<button class="portal-button" data-portal-close>닫기</button><button class="portal-button primary" data-action="copy-registration-link" data-url="${esc(url.href)}">링크 복사</button>`);
+}
+async function copyRegistrationLink(url) {
+  try { await navigator.clipboard.writeText(url); ctx.toast('신청 링크를 복사했습니다.'); }
+  catch { ctx.toast('클립보드에 접근하지 못했습니다. 신청 주소를 선택해 복사해 주세요.', true); }
 }
 
 function showReviewModal(lectureId, attendanceId) {
