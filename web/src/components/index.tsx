@@ -31,33 +31,116 @@ export function PermissionGuard({
     ? children
     : fallback;
 }
+export type MenuItem = { id: string; label: string; permissions?: string[] };
+export type MenuGroup = {
+  id: string;
+  label: string;
+  icon: "student" | "budget" | "program" | "system";
+  items: MenuItem[];
+};
+const menuIcons: Record<MenuGroup["icon"], ReactNode> = {
+  student: (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+      <circle cx="12" cy="8" r="4" />
+      <path d="M4.5 20.5c0-3.8 3.4-6 7.5-6s7.5 2.2 7.5 6" />
+    </svg>
+  ),
+  budget: (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+      <rect x="3" y="6" width="18" height="13" rx="2" />
+      <path d="M3 10.5h18" />
+      <path d="M7 15h4" />
+    </svg>
+  ),
+  program: (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+      <rect x="3" y="5" width="18" height="16" rx="2" />
+      <path d="M8 3v4M16 3v4M3 10h18" />
+    </svg>
+  ),
+  system: (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M4 7h10M18 7h2M4 17h2M10 17h10M4 12h16" />
+      <circle cx="16" cy="7" r="2" />
+      <circle cx="8" cy="17" r="2" />
+    </svg>
+  ),
+};
+const chevron = (
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M9 6l6 6-6 6" />
+  </svg>
+);
 export function Sidebar({
-  items,
+  groups,
   active,
   onSelect,
 }: {
-  items: { id: string; label: string; permissions?: string[] }[];
+  groups: MenuGroup[];
   active: string;
   onSelect: (id: string) => void;
 }) {
   const user = useContext(UserContext);
+  // Collapsed-by-exception: unlisted groups start expanded, and toggles the
+  // user made are kept when the active page changes.
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+  useEffect(() => {
+    const owner = groups.find((g) => g.items.some((i) => i.id === active));
+    if (owner)
+      setCollapsed((c) => (c[owner.id] ? { ...c, [owner.id]: false } : c));
+  }, [groups, active]);
+  const visible = groups
+    .map((g) => ({
+      ...g,
+      items: g.items.filter(
+        (i) =>
+          !i.permissions ||
+          i.permissions.some((p) => user?.permissions.includes(p)),
+      ),
+    }))
+    .filter((g) => g.items.length > 0);
   return (
     <nav aria-label="주 메뉴">
-      {items
-        .filter(
-          (i) =>
-            !i.permissions ||
-            i.permissions.some((p) => user?.permissions.includes(p)),
-        )
-        .map((i) => (
-          <button
-            key={i.id}
-            aria-current={active === i.id ? "page" : undefined}
-            onClick={() => onSelect(i.id)}
-          >
-            {i.label}
-          </button>
-        ))}
+      {visible.map((g) => {
+        const open = !collapsed[g.id];
+        return (
+          <section className="menu-group" key={g.id}>
+            <button
+              type="button"
+              className="menu-group-toggle"
+              aria-expanded={open}
+              aria-controls={`menu-${g.id}`}
+              onClick={() =>
+                setCollapsed((c) => ({ ...c, [g.id]: !c[g.id] }))
+              }
+            >
+              <span className="menu-icon" aria-hidden="true">
+                {menuIcons[g.icon]}
+              </span>
+              <span className="menu-group-label">{g.label}</span>
+              <span
+                className={open ? "menu-chevron open" : "menu-chevron"}
+                aria-hidden="true"
+              >
+                {chevron}
+              </span>
+            </button>
+            <ul id={`menu-${g.id}`} className="menu-items" hidden={!open}>
+              {g.items.map((i) => (
+                <li key={i.id}>
+                  <button
+                    type="button"
+                    aria-current={active === i.id ? "page" : undefined}
+                    onClick={() => onSelect(i.id)}
+                  >
+                    {i.label}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        );
+      })}
     </nav>
   );
 }
@@ -73,7 +156,10 @@ export function AppLayout({
   return (
     <>
       <header className="app-header">
-        <strong>SW중심대학 통합 운영 포털</strong>
+        <strong className="brand">
+          <img src="/kongju-logo.jpg" alt="국립공주대학교" />
+          SW중심대학 통합 운영 포털
+        </strong>
         <div>{actions}</div>
       </header>
       <div className="app-body">

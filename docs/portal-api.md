@@ -10,7 +10,7 @@
 
 | Method / 경로 | 요청 body | 응답 / 규칙 |
 |---|---|---|
-| POST /auth/register | loginId, password, email, displayName, role | role은 ADMIN/PROFESSOR만. USER_ACCOUNT PENDING + SIGNUP_REQUEST 생성. MASTER 공개 생성 금지 |
+| POST /auth/register | loginId, password, email, displayName, role, studentNo(STUDENT만) | role은 ADMIN/PROFESSOR/STUDENT. STUDENT는 기존 학번 필수, 승인 시 해당 STUDENT.user_id를 새 계정으로 교체. USER_ACCOUNT PENDING + SIGNUP_REQUEST 생성. MASTER 공개 생성 금지 |
 | POST /auth/login | loginId, password | `{user}`, 쿠키 발급. ACTIVE/is_active=Y/활성 역할 필요. 실패 5회면 15분 잠금 |
 | POST /auth/logout | `{}` | 해당 세션 폐기, 쿠키 삭제. 만료된 access도 refresh로 세션 폐기 가능 |
 | POST /auth/refresh | `{}` | refresh 쿠키 필요, `{user}` 및 새 쿠키 |

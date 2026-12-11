@@ -14,6 +14,7 @@ export function Auth({ onLogin }: { onLogin: (u: User) => void }) {
   }, [resetToken]);
   const [mode, setMode] = useState(resetToken ? "reset-password" : "login"),
     [busy, setBusy] = useState(false),
+    [signupRole, setSignupRole] = useState("ADMIN"),
     [error, setError] = useState("");
   const toast = useToast();
   const titles: Record<string, string> = {
@@ -48,8 +49,12 @@ export function Auth({ onLogin }: { onLogin: (u: User) => void }) {
               options: [
                 { value: "ADMIN", label: "일반관리자" },
                 { value: "PROFESSOR", label: "담당 교수" },
+                { value: "STUDENT", label: "학생" },
               ],
             },
+            ...(signupRole === "STUDENT"
+              ? [{ name: "studentNo", label: "학번", maxLength: 20 }]
+              : []),
           ]
         : mode === "forgot-password"
           ? [
@@ -94,14 +99,26 @@ export function Auth({ onLogin }: { onLogin: (u: User) => void }) {
   }
   return (
     <main className="auth">
-      <p>SW중심대학 통합 운영 포털</p>
+      <p className="brand">
+        <img src="/kongju-logo.jpg" alt="국립공주대학교" />
+        SW중심대학 통합 운영 포털
+      </p>
       <h1>{titles[mode]}</h1>
       <p>
         {mode === "register"
-          ? "일반관리자·담당 교수는 마스터관리자 승인 후 로그인할 수 있습니다. 학생은 학교에서 발급한 계정을 사용합니다."
+          ? "일반관리자·담당 교수·학생은 마스터관리자 승인 후 로그인할 수 있습니다."
           : "승인된 계정으로 서비스를 이용하세요."}
       </p>
-      <form className="form-stack" key={mode} onSubmit={submit}>
+      <form
+        className="form-stack"
+        key={mode}
+        onSubmit={submit}
+        onChange={(e) => {
+          if (mode !== "register") return;
+          const role = new FormData(e.currentTarget).get("role");
+          if (typeof role === "string") setSignupRole(role);
+        }}
+      >
         <Fields fields={fields} />
         {error && <ErrorState message={error} />}
         <button type="submit" disabled={busy}>
@@ -116,6 +133,7 @@ export function Auth({ onLogin }: { onLogin: (u: User) => void }) {
               key={k}
               onClick={() => {
                 setMode(k);
+                setSignupRole("ADMIN");
                 setError("");
               }}
             >

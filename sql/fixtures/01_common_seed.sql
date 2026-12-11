@@ -1,45 +1,47 @@
 -- BEGIN STUDENT_AND_TOPCIT
 -- 독립 실습 스키마용 정상 가상 데이터. 실제 개인정보와 평문 비밀번호를 사용하지 않는다.
+-- 기존 PBL_USER 재개용: PROFESSOR(role_id=1), USER_MANAGE(permission_id=1) 유지.
 
-INSERT INTO role(role_id,role_code,role_name,description) VALUES(1,'STUDENT','학생','본인 정보와 점수 조회, 정보수정 요청');
-INSERT INTO role(role_id,role_code,role_name,description) VALUES(2,'ADMIN','일반관리자','학생 및 TOPCIT 업무 처리');
-INSERT INTO role(role_id,role_code,role_name,description) VALUES(3,'MASTER','마스터관리자','전체 업무와 권한 관리');
+INSERT INTO role(role_id,role_code,role_name,description) VALUES(4,'STUDENT','학생','본인 정보와 점수 조회, 정보수정 요청');
+INSERT INTO role(role_id,role_code,role_name,description) VALUES(5,'ADMIN','일반관리자','학생 및 TOPCIT 업무 처리');
+INSERT INTO role(role_id,role_code,role_name,description) VALUES(6,'MASTER','마스터관리자','전체 업무와 권한 관리');
 
-INSERT INTO permission VALUES(1,'본인 학생정보 조회','STUDENT_SELF_READ','SELF');
-INSERT INTO permission VALUES(2,'학생정보 수정 요청','STUDENT_CHANGE_REQUEST','SELF');
-INSERT INTO permission VALUES(3,'학생정보 관리','STUDENT_MANAGE','APPROVE');
-INSERT INTO permission VALUES(4,'본인 TOPCIT 조회','TOPCIT_SELF_READ','SELF');
-INSERT INTO permission VALUES(5,'TOPCIT 관리','TOPCIT_MANAGE','WRITE');
-INSERT INTO permission VALUES(6,'변경로그 조회','AUDIT_READ','READ');
-INSERT INTO permission VALUES(7,'권한 관리','ROLE_MANAGE','MASTER');
-INSERT INTO permission VALUES(8,'마일리지 신청','MILEAGE_SUBMIT','SELF');
-INSERT INTO permission VALUES(9,'마일리지 처리','MILEAGE_PROCESS','APPROVE');
-INSERT INTO permission VALUES(10,'지출 신청','EXPENSE_SUBMIT','WRITE');
-INSERT INTO permission VALUES(11,'지출 처리','EXPENSE_PROCESS','APPROVE');
-INSERT INTO permission VALUES(12,'예산 관리','BUDGET_MANAGE','WRITE');
-INSERT INTO permission VALUES(13,'학생정보 조회','STUDENT_MANAGE_READ','READ');
-INSERT INTO permission VALUES(14,'TOPCIT 조회','TOPCIT_MANAGE_READ','READ');
-INSERT INTO permission VALUES(15,'본인 마일리지 신청 취소','MILEAGE_SELF_CANCEL','SELF');
+INSERT INTO permission(permission_id,permission_name,function_code,access_level) VALUES(2,'본인 학생정보 조회','STUDENT_SELF_READ','SELF');
+INSERT INTO permission(permission_id,permission_name,function_code,access_level) VALUES(3,'학생정보 수정 요청','STUDENT_CHANGE_REQUEST','SELF');
+INSERT INTO permission(permission_id,permission_name,function_code,access_level) VALUES(4,'학생정보 관리','STUDENT_MANAGE','APPROVE');
+INSERT INTO permission(permission_id,permission_name,function_code,access_level) VALUES(5,'본인 TOPCIT 조회','TOPCIT_SELF_READ','SELF');
+INSERT INTO permission(permission_id,permission_name,function_code,access_level) VALUES(6,'TOPCIT 관리','TOPCIT_MANAGE','WRITE');
+INSERT INTO permission(permission_id,permission_name,function_code,access_level) VALUES(7,'변경로그 조회','AUDIT_READ','READ');
+INSERT INTO permission(permission_id,permission_name,function_code,access_level) VALUES(8,'권한 관리','ROLE_MANAGE','MASTER');
+INSERT INTO permission(permission_id,permission_name,function_code,access_level) VALUES(9,'마일리지 신청','MILEAGE_SUBMIT','SELF');
+INSERT INTO permission(permission_id,permission_name,function_code,access_level) VALUES(10,'마일리지 처리','MILEAGE_PROCESS','APPROVE');
+INSERT INTO permission(permission_id,permission_name,function_code,access_level) VALUES(11,'지출 신청','EXPENSE_SUBMIT','WRITE');
+INSERT INTO permission(permission_id,permission_name,function_code,access_level) VALUES(12,'지출 처리','EXPENSE_PROCESS','APPROVE');
+INSERT INTO permission(permission_id,permission_name,function_code,access_level) VALUES(13,'예산 관리','BUDGET_MANAGE','WRITE');
+INSERT INTO permission(permission_id,permission_name,function_code,access_level) VALUES(14,'학생정보 조회','STUDENT_MANAGE_READ','READ');
+INSERT INTO permission(permission_id,permission_name,function_code,access_level) VALUES(15,'TOPCIT 조회','TOPCIT_MANAGE_READ','READ');
+INSERT INTO permission(permission_id,permission_name,function_code,access_level) VALUES(16,'본인 마일리지 신청 취소','MILEAGE_SELF_CANCEL','SELF');
 
-INSERT INTO role_permission VALUES(1,1);
-INSERT INTO role_permission VALUES(1,2);
-INSERT INTO role_permission VALUES(1,4);
-INSERT INTO role_permission VALUES(1,8);
-INSERT INTO role_permission VALUES(1,15);
-INSERT INTO role_permission VALUES(2,1);
-INSERT INTO role_permission VALUES(2,3);
-INSERT INTO role_permission VALUES(2,4);
-INSERT INTO role_permission VALUES(2,5);
-INSERT INTO role_permission VALUES(2,6);
-INSERT INTO role_permission VALUES(2,10);
-INSERT INTO role_permission VALUES(2,13);
-INSERT INTO role_permission VALUES(2,14);
-INSERT INTO role_permission SELECT 3,permission_id FROM permission;
+INSERT INTO role_permission(role_id,permission_id) VALUES(4,2);
+INSERT INTO role_permission(role_id,permission_id) VALUES(4,3);
+INSERT INTO role_permission(role_id,permission_id) VALUES(4,5);
+INSERT INTO role_permission(role_id,permission_id) VALUES(4,9);
+INSERT INTO role_permission(role_id,permission_id) VALUES(4,16);
+INSERT INTO role_permission(role_id,permission_id) VALUES(5,2);
+INSERT INTO role_permission(role_id,permission_id) VALUES(5,4);
+INSERT INTO role_permission(role_id,permission_id) VALUES(5,5);
+INSERT INTO role_permission(role_id,permission_id) VALUES(5,6);
+INSERT INTO role_permission(role_id,permission_id) VALUES(5,7);
+INSERT INTO role_permission(role_id,permission_id) VALUES(5,11);
+INSERT INTO role_permission(role_id,permission_id) VALUES(5,14);
+INSERT INTO role_permission(role_id,permission_id) VALUES(5,15);
+INSERT INTO role_permission(role_id,permission_id)
+SELECT 6,permission_id FROM permission;
 
-INSERT INTO user_account(user_id,role_id,login_id,password_info,user_type)
-VALUES(1,3,'master_demo','$2b$12$virtual.master.hash','MASTER');
-INSERT INTO user_account(user_id,role_id,login_id,password_info,user_type)
-VALUES(2,2,'admin_demo','$2b$12$virtual.admin.hash','ADMIN');
+INSERT INTO user_account(user_id,role_id,login_id,password_info,user_type,account_status)
+VALUES(1,6,'master_demo','$2b$12$virtual.master.hash','MASTER','ACTIVE');
+INSERT INTO user_account(user_id,role_id,login_id,password_info,user_type,account_status)
+VALUES(2,5,'admin_demo','$2b$12$virtual.admin.hash','ADMIN','ACTIVE');
 
 INSERT INTO college VALUES(1,'가상 SW융합대학','Y');
 INSERT INTO department VALUES(10,1,'가상 컴퓨터학과','ENGINEERING','본교','Y');
@@ -52,8 +54,8 @@ INSERT INTO admission_type_code VALUES('TRANSFER','편입학','Y');
 
 BEGIN
  FOR n IN 1..10 LOOP
-  INSERT INTO user_account(user_id,role_id,login_id,password_info,user_type)
-  VALUES(100+n,1,'student_demo_'||n,'$2b$12$virtual.student.'||LPAD(n,2,'0')||'.hash','STUDENT');
+  INSERT INTO user_account(user_id,role_id,login_id,password_info,user_type,account_status)
+  VALUES(100+n,4,'student_demo_'||n,'$2b$12$virtual.student.'||LPAD(n,2,'0')||'.hash','STUDENT','ACTIVE');
   INSERT INTO student(
    student_id,user_id,department_id,status_code,admission_type_code,
    student_no,student_name,grade,admission_date,mobile_phone,sms_yn,email

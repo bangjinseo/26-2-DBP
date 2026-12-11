@@ -92,23 +92,75 @@ a {
   min-height: calc(100vh - 64px);
 }
 aside {
-  width: 214px;
+  width: 238px;
   flex-shrink: 0;
   border-right: 1px solid #dce0e5;
   background: #f7f8fa;
-  padding: 24px 14px;
+  padding: 18px 12px;
 }
-nav button {
+nav[aria-label="주 메뉴"] {
+  display: flex;
+  flex-direction: column;
+}
+.menu-group + .menu-group {
+  margin-top: 10px;
+}
+.menu-group-toggle {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  padding: 10px;
+  border-radius: 6px;
+  font-size: 14px;
+  font-weight: 700;
+  color: #243043;
+}
+.menu-group-toggle:hover {
+  background: #edeff3;
+}
+.menu-icon {
+  display: flex;
+  color: #0e3c7b;
+}
+.menu-group-label {
+  flex: 1;
+  text-align: left;
+  word-break: keep-all;
+}
+.menu-chevron {
+  display: flex;
+  color: #7a8494;
+}
+.menu-chevron.open svg {
+  transform: rotate(90deg);
+}
+.menu-items {
+  list-style: none;
+  margin: 2px 0 4px;
+  padding: 0;
+}
+.menu-items button {
   display: block;
   width: 100%;
   text-align: left;
   border: 0;
   background: transparent;
-  padding: 13px;
+  padding: 9px 10px 9px 37px;
+  border-radius: 6px;
+  color: #3f4756;
+  word-break: keep-all;
 }
-nav button[aria-current="page"] {
-  background: #e6e9ed;
-  font-weight: bold;
+.menu-items button:hover {
+  background: #edeff3;
+}
+.menu-items button[aria-current="page"] {
+  background: #e4ebf5;
+  color: #0e3c7b;
+  font-weight: 700;
+  box-shadow: inset 3px 0 0 #0e3c7b;
 }
 main {
   padding: 32px;
@@ -289,6 +341,19 @@ dialog footer {
   margin: 9vh auto;
   padding: 28px;
 }
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.app-header .brand img {
+  height: 40px;
+  width: auto;
+}
+.auth .brand img {
+  height: 48px;
+  width: auto;
+}
 .auth h1 {
   font-size: 22px;
 }
@@ -342,13 +407,8 @@ dd {
     border-right: 0;
     border-bottom: 1px solid #ddd;
   }
-  nav {
-    display: flex;
-    overflow: auto;
-  }
-  nav button {
-    white-space: nowrap;
-    width: auto;
+  .menu-group + .menu-group {
+    margin-top: 4px;
   }
   main {
     padding: 20px;

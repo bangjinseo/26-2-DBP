@@ -236,5 +236,5 @@ END budget_cashflow_workflow;
 /
 
 COMMENT ON TABLE income IS '사업예산 항목별 실제 수입 등록 및 입금 처리 상태';
-COMMENT ON VIEW v_budget_cash_summary IS '예산 잔액과 실제 자금 잔액을 분리한 항목별 요약';
+COMMENT ON TABLE v_budget_cash_summary IS '예산 잔액과 실제 자금 잔액을 분리한 항목별 요약';
 COMMENT ON VIEW v_budget_transaction IS '수입과 지출을 동일 컬럼으로 조회하는 통합 거래내역';

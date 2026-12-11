@@ -16,16 +16,24 @@ BEGIN
 END;
 /
 
-INSERT INTO role_permission(role_id,permission_id)
-SELECT 1,p.permission_id FROM permission p WHERE p.function_code='SATISFACTION_RESPOND'
- AND NOT EXISTS(SELECT 1 FROM role_permission rp WHERE rp.role_id=1 AND rp.permission_id=p.permission_id);
-INSERT INTO role_permission(role_id,permission_id)
-SELECT 2,p.permission_id FROM permission p WHERE p.function_code IN ('SATISFACTION_RESULT_READ','SATISFACTION_MANAGE')
- AND NOT EXISTS(SELECT 1 FROM role_permission rp WHERE rp.role_id=2 AND rp.permission_id=p.permission_id);
-INSERT INTO role_permission(role_id,permission_id)
-SELECT 3,p.permission_id FROM permission p WHERE p.function_code IN
- ('SATISFACTION_RESPOND','SATISFACTION_RESULT_READ','SATISFACTION_MANAGE')
- AND NOT EXISTS(SELECT 1 FROM role_permission rp WHERE rp.role_id=3 AND rp.permission_id=p.permission_id);
+INSERT INTO role_permission(role_id, permission_id)
+SELECT r.role_id, p.permission_id
+FROM role r
+CROSS JOIN permission p
+WHERE (
+       (r.role_code = 'STUDENT'
+        AND p.function_code = 'SATISFACTION_RESPOND')
+    OR (r.role_code = 'ADMIN'
+        AND p.function_code IN ('SATISFACTION_RESULT_READ', 'SATISFACTION_MANAGE'))
+    OR (r.role_code = 'MASTER'
+        AND p.function_code IN ('SATISFACTION_RESPOND', 'SATISFACTION_RESULT_READ', 'SATISFACTION_MANAGE'))
+)
+AND NOT EXISTS (
+    SELECT 1
+    FROM role_permission rp
+    WHERE rp.role_id = r.role_id
+      AND rp.permission_id = p.permission_id
+);
 
  DECLARE
  v_survey NUMBER; v_question1 NUMBER; v_question2 NUMBER; v_question3 NUMBER;
