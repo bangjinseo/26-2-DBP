@@ -229,6 +229,7 @@ export function PortalPage({ pageId, user }: { pageId: string; user: User }) {
       "DISPLAY_NAME",
       "EMAIL",
       "REQUESTED_ROLE",
+      "STUDENT_NO",
       "REQUEST_STATUS",
     ],
     users: [

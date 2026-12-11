@@ -17,7 +17,7 @@ const labels: Record<string, string> = {
   APPLICATION_ID: "신청 ID", STUDENT_NO: "학번", STUDENT_NAME: "학생", LECTURE_TITLE: "강연", APPLIED_MILEAGE: "신청 점수", EARNED_MILEAGE: "적립 점수", APPLIED_AT: "신청일",
   SURVEY_ID: "조사 ID", SURVEY_NAME: "조사명", START_DATE: "시작일", END_DATE: "종료일", SURVEY_STATUS: "상태", RESPONSE_COUNT: "완료 응답",
 };
-const titles: Record<string, string> = { programs: "프로그램", lectures: "강연 관리", attendance: "출석 관리", mileage: "마일리지 관리", surveys: "프로그램 만족도" };
+const titles: Record<string, string> = { programs: "프로그램", lectures: "강연 관리", attendance: "출석 관리", mileage: "마일리지 관리", surveys: "프로그램 만족도 조사" };
 const show = (v: Row[string]) => v === null || v === undefined ? "—" : typeof v === "string" && /^\d{4}-\d{2}-\d{2}T/.test(v) ? new Date(v).toLocaleString("ko-KR") : String(v);
 const fieldValue = (v: Row[string] | undefined) => v ?? undefined;
 const options = (rows: Row[], id: string, label: string) => rows.map((r) => ({ value: String(r[id]), label: String(r[label]) }));

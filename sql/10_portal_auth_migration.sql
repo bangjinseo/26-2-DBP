@@ -44,13 +44,15 @@ END;
 CREATE TABLE signup_request (
  request_id NUMBER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
  user_id NUMBER(19) NOT NULL UNIQUE REFERENCES user_account(user_id),
- requested_role VARCHAR2(20 CHAR) NOT NULL CHECK(requested_role IN ('ADMIN','PROFESSOR')),
+ requested_role VARCHAR2(20 CHAR) NOT NULL CHECK(requested_role IN ('ADMIN','PROFESSOR','STUDENT')),
+ student_id NUMBER(19) REFERENCES student(student_id),
  display_name VARCHAR2(50 CHAR) NOT NULL,
  request_status VARCHAR2(20 CHAR) DEFAULT 'PENDING' NOT NULL CHECK(request_status IN ('PENDING','APPROVED','REJECTED')),
  requested_at TIMESTAMP DEFAULT SYSTIMESTAMP NOT NULL,
  processor_id NUMBER(19) REFERENCES user_account(user_id),
  processed_at TIMESTAMP,
  process_comment VARCHAR2(500 CHAR),
+ CONSTRAINT ck_signup_student CHECK((requested_role='STUDENT' AND student_id IS NOT NULL) OR (requested_role<>'STUDENT' AND student_id IS NULL)),
  CONSTRAINT ck_signup_processing CHECK(
  (request_status='PENDING' AND processor_id IS NULL AND processed_at IS NULL) OR
  (request_status IN ('APPROVED','REJECTED') AND processor_id IS NOT NULL AND processed_at IS NOT NULL AND process_comment IS NOT NULL))

@@ -168,7 +168,7 @@ test("login and signup role choices", async ({ page }) => {
   await mock(page, null);
   await page.goto("/");
   await page.getByRole("button", { name: "가입 신청", exact: true }).click();
-  await expect(page.getByLabel("신청 역할").locator("option")).toHaveCount(2);
+  await expect(page.getByLabel("신청 역할").locator("option")).toHaveCount(3);
   await expect(
     page.getByLabel("신청 역할").locator("option[value=MASTER]"),
   ).toHaveCount(0);
@@ -236,6 +236,29 @@ test("mobile list does not overflow document and drawer closes with Escape", asy
   });
 });
 
+test("sidebar accordion collapses, keeps state across navigation, and hides empty groups", async ({ page }) => {
+  await mock(page, master);
+  await page.goto("/");
+  const studentGroup = page.getByRole("button", { name: "학생 관리", exact: true });
+  await expect(studentGroup).toHaveAttribute("aria-expanded", "true");
+  await studentGroup.click();
+  await expect(studentGroup).toHaveAttribute("aria-expanded", "false");
+  await expect(page.getByRole("button", { name: "TOPCIT", exact: true })).toBeHidden();
+  await page.getByRole("button", { name: "프로그램 만족도 조사", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "프로그램 만족도 조사", exact: true })).toBeVisible();
+  await expect(studentGroup).toHaveAttribute("aria-expanded", "false");
+  await studentGroup.click();
+  await expect(page.getByRole("button", { name: "TOPCIT", exact: true })).toBeVisible();
+  await page.screenshot({ path: "test-results/sidebar-accordion.png", fullPage: true });
+});
+test("student sees only groups with permitted menus", async ({ page }) => {
+  await mock(page);
+  await page.goto("/");
+  await expect(page.getByRole("button", { name: "학생 관리", exact: true })).toBeVisible();
+  for (const hidden of ["사업비 관리", "프로그램 운영", "시스템 관리"])
+    await expect(page.getByRole("button", { name: hidden, exact: true })).toHaveCount(0);
+  await page.screenshot({ path: "test-results/sidebar-student.png", fullPage: true });
+});
 test("integrated budget and lecture workspaces use the common portal shell", async ({ page }) => {
   await mock(page, master);
   await page.goto("/");

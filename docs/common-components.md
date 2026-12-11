@@ -5,7 +5,7 @@
 | 컴포넌트 | 주요 props / 사용법 |
 |---|---|
 | AppLayout | sidebar, actions, children. 앱 전체에서 한 번 사용 |
-| Sidebar | items: {id,label,permissions?}[], active, onSelect. 권한 없는 메뉴 숨김 |
+| Sidebar | groups: {id,label,icon,items:{id,label,permissions?}[]}[], active, onSelect. 대분류 아코디언(aria-expanded), 권한 없는 하위 메뉴·빈 대분류 숨김, 선택 페이지의 대분류 자동 펼침 |
 | PageHeader | title, description?, actions? |
 | SearchPanel | onSearch(FormEvent), children. 검색 입력에 label 필수 |
 | ActionToolbar | children. 등록/수정 버튼과 조회 건수 |

@@ -1,6 +1,6 @@
--- 02_seed.sql 직후 실행. 자동 검증이며 정상 데이터를 남긴 채 각 테스트를 롤백한다.
+-- 통합 포털 마이그레이션과 시드 적용 후 실행. 각 테스트의 변경은 롤백한다.
 -- 의도한 오류는 블록 내부에서 SQLCODE를 검사한다. 예상과 다르면 스크립트 실패.
--- 전용 실습 스키마에서만 실행: 로그 실패 재현용 트리거를 잠시 생성/삭제한다.
+-- 전용 실습 스키마에서만 실행: 로그 실패 재현용 트리거를 잠시 생성하며, 테스트 종료 후에도 삭제하지 않는다.
 SET SERVEROUTPUT ON
 CREATE OR REPLACE TRIGGER test_fail_log
 BEFORE INSERT ON change_log FOR EACH ROW
@@ -64,7 +64,14 @@ BEGIN
  error_is('zero expense',q'[INSERT INTO expense(project_budget_id,professor_id,expense_subject_id,input_user_id,expense_date,detail_item,expense_amount) VALUES(1,1,1,2,DATE '2026-10-20','bad',0)]',-2290);
  error_is('negative expense',q'[INSERT INTO expense(project_budget_id,professor_id,expense_subject_id,input_user_id,expense_date,detail_item,expense_amount) VALUES(1,1,1,2,DATE '2026-10-20','bad',-1)]',-2290);
  error_is('unknown state','UPDATE mileage_application SET status=''UNKNOWN'' WHERE application_id='||v_app_pending,-2290);
- error_is('admin cannot approve','BEGIN pbl_workflow.process_mileage(2,'||v_app_pending||',''APPROVED'',''test''); END;',-20001);
+
+ SAVEPOINT case_admin_approval;
+ pbl_workflow.process_mileage(2,v_app_pending,'APPROVED','test admin approval');
+ SELECT COUNT(*) INTO v_n FROM mileage_application
+ WHERE application_id=v_app_pending AND status='APPROVED';
+ eq('admin with MILEAGE_PROCESS can approve',v_n,1);
+ ROLLBACK TO case_admin_approval;
+
  error_is('student cannot approve','BEGIN pbl_workflow.process_mileage(105,'||v_app_pending||',''APPROVED'',''test''); END;',-20001);
  error_is('repeat mileage approval','BEGIN pbl_workflow.process_mileage(1,'||v_app_approved||',''APPROVED'',''test''); END;',-20002);
  error_is('null state transition','BEGIN pbl_workflow.process_mileage(1,'||v_app_pending||',NULL,''test''); END;',-20002);
@@ -229,8 +236,15 @@ DECLARE
  END;
 BEGIN
  -- 최소 정상 데이터 규모와 역할·권한 데이터.
- SELECT COUNT(*) INTO v_n FROM role; eq('three roles',v_n,3);
- SELECT COUNT(*) INTO v_n FROM role_permission WHERE role_id=1; eq('student permissions',v_n,6);
+ SELECT COUNT(*) INTO v_n
+ FROM role
+ WHERE role_code IN ('STUDENT','ADMIN','MASTER','PROFESSOR');
+ eq('four portal roles',v_n,4);
+ SELECT COUNT(*) INTO v_n
+ FROM role_permission rp
+ JOIN role r ON r.role_id=rp.role_id
+ WHERE r.role_code='STUDENT';
+ eq('student permissions',v_n,6);
  SELECT COUNT(*) INTO v_n FROM student; eq('ten students',v_n,10);
  SELECT COUNT(DISTINCT department_id) INTO v_n FROM student; eq('two departments',v_n,2);
  SELECT COUNT(DISTINCT grade) INTO v_n FROM student; eq('two grades',v_n,2);
@@ -256,14 +270,14 @@ BEGIN
  SELECT COUNT(*) INTO v_before FROM student;
  SAVEPOINT duplicate_student_number_case;
  INSERT INTO user_account(user_id,role_id,login_id,password_info,user_type)
- VALUES(9991,1,'duplicate_student_no_case','hash','STUDENT');
+ VALUES(9991,4,'duplicate_student_no_case','hash','STUDENT');
  error_is('duplicate student number rejected',
   q'[INSERT INTO student(student_id,user_id,department_id,status_code,admission_type_code,student_no,student_name,grade,admission_date,sms_yn) VALUES(9991,9991,10,'ENROLLED','FRESHMAN','DEMO2026001','duplicate student',1,DATE '2026-03-02','N')]',-1);
  SELECT COUNT(*) INTO v_after FROM student;
  eq('duplicate student failure keeps existing data',v_after,v_before);
  ROLLBACK TO duplicate_student_number_case;
  error_is('duplicate login rejected',
-  q'[INSERT INTO user_account(user_id,role_id,login_id,password_info,user_type) VALUES(9991,1,'student_demo_1','hash','STUDENT')]',-1);
+  q'[INSERT INTO user_account(user_id,role_id,login_id,password_info,user_type) VALUES(9991,4,'student_demo_1','hash','STUDENT')]',-1);
  SELECT COUNT(*) INTO v_after FROM user_account;
  eq('duplicate login failure keeps existing data',v_after,12);
  error_is('missing role rejected',
@@ -462,4 +476,3 @@ EXCEPTION WHEN OTHERS THEN ROLLBACK; RAISE;
 END;
 /
 -- END STUDENT_AND_TOPCIT
-DROP TRIGGER test_fail_log;

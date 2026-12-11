@@ -8,6 +8,7 @@ import {
   EmptyState,
   ConfirmDialog,
   type User,
+  type MenuGroup,
 } from "./components";
 import { request, mutate, ApiError } from "./api";
 import { Auth } from "./pages/Auth";
@@ -15,55 +16,84 @@ import { PortalPage } from "./pages/PortalPage";
 import { EditForm } from "./pages/Forms";
 import { BudgetPage } from "./pages/BudgetPage";
 import { EngagementPage, PublicLecturePage } from "./pages/EngagementPage";
-export const menu = [
+export const menuGroups = [
   {
-    id: "students",
-    label: "학생 인적사항",
-    permissions: ["STUDENT_SELF_READ", "STUDENT_MANAGE_READ"],
+    id: "student-mgmt",
+    label: "학생 관리",
+    icon: "student",
+    items: [
+      {
+        id: "students",
+        label: "학생 인적사항",
+        permissions: ["STUDENT_SELF_READ", "STUDENT_MANAGE_READ"],
+      },
+      {
+        id: "changes",
+        label: "학생정보 변경 요청",
+        permissions: ["STUDENT_SELF_READ", "STUDENT_MANAGE_READ"],
+      },
+      {
+        id: "topcit",
+        label: "TOPCIT",
+        permissions: ["TOPCIT_SELF_READ", "TOPCIT_MANAGE_READ"],
+      },
+    ],
   },
   {
-    id: "changes",
-    label: "학생정보 변경 요청",
-    permissions: ["STUDENT_SELF_READ", "STUDENT_MANAGE_READ"],
+    id: "budget-mgmt",
+    label: "사업비 관리",
+    icon: "budget",
+    items: [
+      {
+        id: "budget",
+        label: "예산 수립 및 집행",
+        permissions: ["BUDGET_READ", "BUDGET_MANAGE", "EXPENSE_SUBMIT", "EXPENSE_PROCESS"],
+      },
+    ],
   },
   {
-    id: "topcit",
-    label: "TOPCIT",
-    permissions: ["TOPCIT_SELF_READ", "TOPCIT_MANAGE_READ"],
+    id: "program-ops",
+    label: "프로그램 운영",
+    icon: "program",
+    items: [
+      {
+        id: "programs",
+        label: "프로그램",
+        permissions: ["PROGRAM_READ", "LECTURE_READ", "LECTURE_MANAGE"],
+      },
+      {
+        id: "lectures",
+        label: "강연",
+        permissions: ["LECTURE_READ", "LECTURE_MANAGE"],
+      },
+      {
+        id: "attendance",
+        label: "출석",
+        permissions: ["LECTURE_ATTENDANCE_CONFIRM", "LECTURE_MANAGE"],
+      },
+      {
+        id: "mileage",
+        label: "마일리지",
+        permissions: ["MILEAGE_READ", "MILEAGE_PROCESS"],
+      },
+      {
+        id: "surveys",
+        label: "프로그램 만족도 조사",
+        permissions: ["SATISFACTION_RESPOND", "SATISFACTION_RESULT_READ", "SATISFACTION_MANAGE"],
+      },
+    ],
   },
-  { id: "signups", label: "가입 승인", permissions: ["USER_MANAGE"] },
-  { id: "users", label: "사용자 관리", permissions: ["USER_MANAGE"] },
   {
-    id: "budget",
-    label: "예산 수립 및 집행",
-    permissions: ["BUDGET_READ", "BUDGET_MANAGE", "EXPENSE_SUBMIT", "EXPENSE_PROCESS"],
+    id: "system-mgmt",
+    label: "시스템 관리",
+    icon: "system",
+    items: [
+      { id: "signups", label: "가입 승인", permissions: ["USER_MANAGE"] },
+      { id: "users", label: "사용자 관리", permissions: ["USER_MANAGE"] },
+    ],
   },
-  {
-    id: "programs",
-    label: "프로그램",
-    permissions: ["PROGRAM_READ", "LECTURE_READ", "LECTURE_MANAGE"],
-  },
-  {
-    id: "lectures",
-    label: "강연",
-    permissions: ["LECTURE_READ", "LECTURE_MANAGE"],
-  },
-  {
-    id: "attendance",
-    label: "출석",
-    permissions: ["LECTURE_ATTENDANCE_CONFIRM", "LECTURE_MANAGE"],
-  },
-  {
-    id: "mileage",
-    label: "마일리지",
-    permissions: ["MILEAGE_READ", "MILEAGE_PROCESS"],
-  },
-  {
-    id: "surveys",
-    label: "만족도",
-    permissions: ["SATISFACTION_RESPOND", "SATISFACTION_RESULT_READ", "SATISFACTION_MANAGE"],
-  },
-];
+] satisfies MenuGroup[];
+export const menu = menuGroups.flatMap((g) => g.items);
 export function App() {
   const publicMatch = location.pathname.match(/^\/public\/lectures\/(\d+)\/(register|check-in)$/);
   if (publicMatch)
@@ -114,7 +144,9 @@ export function App() {
   return (
     <UserContext.Provider value={user}>
       <AppLayout
-        sidebar={<Sidebar items={menu} active={current} onSelect={setPage} />}
+        sidebar={
+          <Sidebar groups={menuGroups} active={current} onSelect={setPage} />
+        }
         actions={
           <>
             <span>{user.loginId}</span>

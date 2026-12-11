@@ -33,10 +33,27 @@ export function authRouter(db, sendReset) {
       "아이디는 영문·숫자·._- 4~50자로 입력하세요.",
     );
     const mail = email(b.email),
-      role = choice(b.role, ["ADMIN", "PROFESSOR"]),
+      role = choice(b.role, ["ADMIN", "PROFESSOR", "STUDENT"]),
       name = text(b.displayName, "이름", 50),
+      studentNo = role === "STUDENT" ? text(b.studentNo, "학번", 20) : null,
       hash = await bcrypt.hash(password(b.password), 12);
     await db.transaction(async (c) => {
+      let studentId = null;
+      if (role === "STUDENT") {
+        const s = await one(
+          c,
+          "SELECT student_id FROM student WHERE student_no=:no FOR UPDATE",
+          { no: studentNo },
+        );
+        ensure(s, 400, "등록된 학번이 아닙니다. 학번을 확인하세요.");
+        const pending = await one(
+          c,
+          `SELECT request_id FROM signup_request WHERE student_id=:sid AND request_status='PENDING'`,
+          { sid: s.STUDENT_ID },
+        );
+        ensure(!pending, 409, "해당 학번으로 처리 대기 중인 가입 신청이 있습니다.");
+        studentId = s.STUDENT_ID;
+      }
       const result = await c.execute(
         `INSERT INTO user_account(user_id,role_id,login_id,password_info,user_type,email,account_status,password_changed_at) SELECT portal_user_seq.NEXTVAL,role_id,:loginId,:hash,role_code,:mail,'PENDING',SYS_EXTRACT_UTC(SYSTIMESTAMP) FROM role WHERE role_code=:role AND is_active='Y'`,
         { loginId, hash, mail, role },
@@ -48,8 +65,8 @@ export function authRouter(db, sendReset) {
         { loginId },
       );
       await c.execute(
-        `INSERT INTO signup_request(user_id,requested_role,display_name) VALUES(:id,:role,:name)`,
-        { id: u.USER_ID, role, name },
+        `INSERT INTO signup_request(user_id,requested_role,student_id,display_name) VALUES(:id,:role,:studentId,:name)`,
+        { id: u.USER_ID, role, studentId, name },
       );
       await audit(
         c,

@@ -24,7 +24,7 @@ export function adminRouter(db) {
         pageResult(
           await rows(
             c,
-            `SELECT q.request_id,q.display_name,q.requested_role,q.request_status,q.requested_at,q.process_comment,u.login_id,u.email FROM signup_request q JOIN user_account u ON u.user_id=q.user_id WHERE (:status IS NULL OR q.request_status=:status) ORDER BY q.request_id DESC OFFSET :offset ROWS FETCH NEXT :limit ROWS ONLY`,
+            `SELECT q.request_id,q.display_name,q.requested_role,q.request_status,q.requested_at,q.process_comment,u.login_id,u.email,s.student_no FROM signup_request q JOIN user_account u ON u.user_id=q.user_id LEFT JOIN student s ON s.student_id=q.student_id WHERE (:status IS NULL OR q.request_status=:status) ORDER BY q.request_id DESC OFFSET :offset ROWS FETCH NEXT :limit ROWS ONLY`,
             {
               status: req.query.status
                 ? choice(req.query.status, ["PENDING", "APPROVED", "REJECTED"])
@@ -55,6 +55,29 @@ export function adminRouter(db) {
           `UPDATE user_account SET account_status=:status,updated_at=SYSTIMESTAMP WHERE user_id=:id`,
           { status: account, id: q.USER_ID },
         );
+        if (action === "approve" && q.STUDENT_ID) {
+          const s = await one(
+            c,
+            "SELECT user_id FROM student WHERE student_id=:sid FOR UPDATE",
+            { sid: q.STUDENT_ID },
+          );
+          ensure(s, 404, "연결할 학생 정보가 없습니다.");
+          await c.execute(
+            "UPDATE student SET user_id=:newUser WHERE student_id=:sid",
+            { newUser: q.USER_ID, sid: q.STUDENT_ID },
+          );
+          await revoke(c, s.USER_ID);
+          await audit(
+            c,
+            req.user.userId,
+            "STUDENT",
+            q.STUDENT_ID,
+            "ACCOUNT_LINK",
+            String(s.USER_ID),
+            String(q.USER_ID),
+            reason,
+          );
+        }
         await c.execute(
           `UPDATE signup_request SET request_status=:status,processor_id=:actor,processed_at=SYSTIMESTAMP,process_comment=:reason WHERE request_id=:id`,
           { status, actor: req.user.userId, reason, id: requestId },
