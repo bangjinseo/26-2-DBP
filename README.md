@@ -116,6 +116,8 @@ DDL은 암묵적으로 커밋되므로 전체 생성 스크립트는 빈 전용 
 ## 웹 프로토타입 공유
 
 - 파일: [`prototype/lecture-admin-service.html`](prototype/lecture-admin-service.html)
+- 일반 참가 신청: [`prototype/lecture-registration.html`](prototype/lecture-registration.html)
+- 일반 참가 QR 체크인: [`prototype/lecture-check-in.html`](prototype/lecture-check-in.html)
 - 파일을 브라우저에서 열면 전체 포털과 예산·지출 통합 상세 화면을 확인할 수 있다.
 - Oracle API를 연결하려면 `api/server.mjs`를 HTTPS 환경에서 실행한 뒤 `?budgetApi=https://API주소`를 프로토타입 URL에 추가한다.
 - API를 연결하지 않으면 기존 지출 예시만 표시하고, 실제 수입·지급 금액은 임의로 0원 처리하지 않고 `미집계`로 표시한다.
