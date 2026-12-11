@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src https: http://127.0.0.1:* http://localhost:*; form-action 'none'; base-uri 'none'">
+  <title>강연 QR 출석</title>
+  <style>
+    *{box-sizing:border-box}body{margin:0;background:#f3f6f9;color:#1a2936;font:15px -apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans KR",sans-serif}.wrap{max-width:560px;margin:8vh auto;padding:20px}.card{background:#fff;border:1px solid #dce4ea;border-radius:14px;padding:25px}h1{font-size:22px;margin:0 0 8px}.muted{color:#72808b;font-size:13px;line-height:1.6}.form{display:grid;gap:13px;margin-top:20px}.form label{display:grid;gap:6px;color:#596874;font-size:13px;font-weight:700}.form input{border:1px solid #d5dfe6;border-radius:8px;padding:11px;font:inherit}.btn{border:0;border-radius:8px;background:#174f8a;color:#fff;padding:12px;font:inherit;font-weight:700}.message{min-height:21px;font-size:13px;color:#9a3434}.ok{color:#18744b}
+  </style>
+</head>
+<body><main class="wrap"><section class="card"><h1>강연 QR 출석</h1><p class="muted">일반 참가자는 신청할 때 입력한 이름과 연락처를 입력하세요. 미신청 출석은 관리자 검토 후 확정됩니다.</p><form id="checkin" class="form"><label>이름<input id="name" maxlength="100" required autocomplete="name"></label><label>신청 연락처 또는 이메일<input id="contact" maxlength="200" required autocomplete="email"></label><button class="btn" type="submit">출석 체크</button><div id="message" class="message" role="status"></div></form></section></main>
+<script>
+const params=new URLSearchParams(location.search),api=params.get('api')||'',lectureId=params.get('lectureId'),token=params.get('token'),message=document.getElementById('message');
+document.getElementById('checkin').addEventListener('submit',async e=>{e.preventDefault();message.className='message';try{if(!api||!lectureId||!token)throw Error('QR 링크가 올바르지 않습니다.');const r=await fetch(api+'/api/lectures/'+encodeURIComponent(lectureId)+'/check-in',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({token,participantName:document.getElementById('name').value,contactInfo:document.getElementById('contact').value})});const data=await r.json();if(!r.ok)throw Error(data.error||'출석 체크를 처리하지 못했습니다.');message.textContent='출석 정보가 기록되었습니다. 확정은 관리자가 검토합니다.';message.classList.add('ok');e.target.reset()}catch(err){message.textContent=err.message}});
+</script></body></html>

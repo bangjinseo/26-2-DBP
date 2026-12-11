@@ -6,7 +6,7 @@
     "start": "node server.mjs"
   },
   "dependencies": {
-    "oracledb": "26.0.0"
+    "oracledb": "26.0.0",
+    "qrcode": "^1.5.4"
   }
 }
-
