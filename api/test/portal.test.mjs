@@ -329,9 +329,9 @@ function loginHarness(extra = {}) {
           ],
         };
       if (sql.includes("INSERT INTO auth_session")) {
-        assert.equal(b.access.length, 64);
+        assert.match(b.accessHash, /^[a-f0-9]{64}$/);
         assert.equal(b.refresh.length, 64);
-        assert.notEqual(b.access, access);
+        assert.notEqual(b.accessHash, access);
       }
       return { rows: [], rowsAffected: 1 };
     },
@@ -394,7 +394,7 @@ test("failed login persists counter and history", async () => {
 test("logout revokes hashed cookies and clears browser cookies", async () => {
   const h = harness();
   const r = await h.req("post", "/auth/logout", {}).expect(200);
-  assert.equal(h.calls[0].binds.access, digest(access));
+  assert.equal(h.calls[0].binds.accessHash, digest(access));
   assert.ok(
     r.headers["set-cookie"].every((c) =>
       c.includes("Expires=Thu, 01 Jan 1970"),

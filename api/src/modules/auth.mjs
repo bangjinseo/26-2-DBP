@@ -38,7 +38,7 @@ export function authRouter(db, sendReset) {
       hash = await bcrypt.hash(password(b.password), 12);
     await db.transaction(async (c) => {
       const result = await c.execute(
-        `INSERT INTO user_account(user_id,role_id,login_id,password_info,user_type,email,account_status,password_changed_at) SELECT portal_user_seq.NEXTVAL,role_id,:loginId,:hash,role_code,:mail,'PENDING',SYSTIMESTAMP FROM role WHERE role_code=:role AND is_active='Y'`,
+        `INSERT INTO user_account(user_id,role_id,login_id,password_info,user_type,email,account_status,password_changed_at) SELECT portal_user_seq.NEXTVAL,role_id,:loginId,:hash,role_code,:mail,'PENDING',SYS_EXTRACT_UTC(SYSTIMESTAMP) FROM role WHERE role_code=:role AND is_active='Y'`,
         { loginId, hash, mail, role },
       );
       ensure(result.rowsAffected === 1, 400, "신청 가능한 역할이 아닙니다.");
@@ -73,7 +73,7 @@ export function authRouter(db, sendReset) {
     const result = await db.transaction(async (c) => {
       const u = await one(
         c,
-        `SELECT u.*,r.is_active role_active,CASE WHEN u.locked_until>SYSTIMESTAMP THEN 1 ELSE 0 END is_locked FROM user_account u JOIN role r ON r.role_id=u.role_id WHERE login_id=:loginId FOR UPDATE OF u.failed_login_count`,
+        `SELECT u.*,r.is_active role_active,CASE WHEN u.locked_until>SYS_EXTRACT_UTC(SYSTIMESTAMP) THEN 1 ELSE 0 END is_locked FROM user_account u JOIN role r ON r.role_id=u.role_id WHERE login_id=:loginId FOR UPDATE OF u.failed_login_count`,
         { loginId },
       );
       const hasRealHash = !!u?.PASSWORD_INFO?.match(/^\$2[aby]\$\d\d\$.{53}$/);
@@ -101,13 +101,13 @@ export function authRouter(db, sendReset) {
       if (!allowed) {
         if (u && !locked && !valid)
           await c.execute(
-            `UPDATE user_account SET failed_login_count=CASE WHEN locked_until IS NOT NULL AND locked_until<=SYSTIMESTAMP THEN 1 ELSE failed_login_count+1 END,locked_until=CASE WHEN (CASE WHEN locked_until IS NOT NULL AND locked_until<=SYSTIMESTAMP THEN 1 ELSE failed_login_count+1 END)>=5 THEN SYSTIMESTAMP+INTERVAL '15' MINUTE ELSE NULL END WHERE user_id=:id`,
+            `UPDATE user_account SET failed_login_count=CASE WHEN locked_until IS NOT NULL AND locked_until<=SYS_EXTRACT_UTC(SYSTIMESTAMP) THEN 1 ELSE failed_login_count+1 END,locked_until=CASE WHEN (CASE WHEN locked_until IS NOT NULL AND locked_until<=SYS_EXTRACT_UTC(SYSTIMESTAMP) THEN 1 ELSE failed_login_count+1 END)>=5 THEN SYS_EXTRACT_UTC(SYSTIMESTAMP)+INTERVAL '15' MINUTE ELSE NULL END WHERE user_id=:id`,
             { id: u.USER_ID },
           );
         return null; // Commit failed attempts; do not throw inside transaction.
       }
       await c.execute(
-        `UPDATE user_account SET failed_login_count=0,locked_until=NULL,last_login_at=SYSTIMESTAMP WHERE user_id=:id`,
+        `UPDATE user_account SET failed_login_count=0,locked_until=NULL,last_login_at=SYS_EXTRACT_UTC(SYSTIMESTAMP) WHERE user_id=:id`,
         { id: u.USER_ID },
       );
       return {
@@ -128,8 +128,8 @@ export function authRouter(db, sendReset) {
       refresh = req.cookies["__Host-portal-refresh"] || "";
     await db.transaction((c) =>
       c.execute(
-        `UPDATE auth_session SET revoked_at=SYSTIMESTAMP WHERE (token_hash=:access OR refresh_hash=:refresh) AND revoked_at IS NULL`,
-        { access: digest(access), refresh: digest(refresh) },
+        `UPDATE auth_session SET revoked_at=SYS_EXTRACT_UTC(SYSTIMESTAMP) WHERE (token_hash=:accessHash OR refresh_hash=:refresh) AND revoked_at IS NULL`,
+        { accessHash: digest(access), refresh: digest(refresh) },
       ),
     );
     clearCookies(res);
@@ -157,7 +157,7 @@ export function authRouter(db, sendReset) {
       );
       const s = await one(
         c,
-        `SELECT session_id,user_id FROM auth_session WHERE refresh_hash=:hash AND revoked_at IS NULL AND refresh_expires_at>SYSTIMESTAMP FOR UPDATE`,
+        `SELECT session_id,user_id FROM auth_session WHERE refresh_hash=:hash AND revoked_at IS NULL AND refresh_expires_at>SYS_EXTRACT_UTC(SYSTIMESTAMP) FOR UPDATE`,
         { hash: digest(value) },
       );
       ensure(s, 401, "다시 로그인하세요.");
@@ -165,8 +165,8 @@ export function authRouter(db, sendReset) {
       const access = token(),
         refresh = token();
       await c.execute(
-        `UPDATE auth_session SET token_hash=:access,refresh_hash=:refresh,expires_at=LEAST(SYSTIMESTAMP+INTERVAL '15' MINUTE,refresh_expires_at) WHERE session_id=:id`,
-        { access: digest(access), refresh: digest(refresh), id: s.SESSION_ID },
+        `UPDATE auth_session SET token_hash=:accessHash,refresh_hash=:refresh,expires_at=LEAST(SYS_EXTRACT_UTC(SYSTIMESTAMP)+INTERVAL '15' MINUTE,refresh_expires_at) WHERE session_id=:id`,
+        { accessHash: digest(access), refresh: digest(refresh), id: s.SESSION_ID },
       );
       return { user, tokens: { access, refresh } };
     });
@@ -192,12 +192,12 @@ export function authRouter(db, sendReset) {
         "현재 비밀번호가 일치하지 않습니다.",
       );
       await c.execute(
-        `UPDATE user_account SET password_info=:hash,password_changed_at=SYSTIMESTAMP WHERE user_id=:id`,
+        `UPDATE user_account SET password_info=:hash,password_changed_at=SYS_EXTRACT_UTC(SYSTIMESTAMP) WHERE user_id=:id`,
         { id: req.user.userId, hash },
       );
       await revoke(c, req.user.userId);
       await c.execute(
-        "UPDATE password_reset_token SET used_at=SYSTIMESTAMP WHERE user_id=:id AND used_at IS NULL",
+        "UPDATE password_reset_token SET used_at=SYS_EXTRACT_UTC(SYSTIMESTAMP) WHERE user_id=:id AND used_at IS NULL",
         { id: req.user.userId },
       );
       await audit(
@@ -230,11 +230,11 @@ export function authRouter(db, sendReset) {
       );
       if (!u) return null;
       await c.execute(
-        "UPDATE password_reset_token SET used_at=SYSTIMESTAMP WHERE user_id=:id AND used_at IS NULL",
+        "UPDATE password_reset_token SET used_at=SYS_EXTRACT_UTC(SYSTIMESTAMP) WHERE user_id=:id AND used_at IS NULL",
         { id: u.USER_ID },
       );
       await c.execute(
-        `INSERT INTO password_reset_token(user_id,token_hash,expires_at) VALUES(:id,:hash,SYSTIMESTAMP+INTERVAL '30' MINUTE)`,
+        `INSERT INTO password_reset_token(user_id,token_hash,expires_at) VALUES(:id,:hash,SYS_EXTRACT_UTC(SYSTIMESTAMP)+INTERVAL '30' MINUTE)`,
         { id: u.USER_ID, hash: digest(reset) },
       );
       return u.EMAIL;
@@ -245,7 +245,7 @@ export function authRouter(db, sendReset) {
       } catch {
         await db.transaction((c) =>
           c.execute(
-            "UPDATE password_reset_token SET used_at=SYSTIMESTAMP WHERE token_hash=:hash",
+            "UPDATE password_reset_token SET used_at=SYS_EXTRACT_UTC(SYSTIMESTAMP) WHERE token_hash=:hash",
             { hash: digest(reset) },
           ),
         );
@@ -270,17 +270,17 @@ export function authRouter(db, sendReset) {
       );
       const t = await one(
         c,
-        `SELECT reset_id,user_id FROM password_reset_token WHERE token_hash=:hash AND used_at IS NULL AND expires_at>SYSTIMESTAMP FOR UPDATE`,
+        `SELECT reset_id,user_id FROM password_reset_token WHERE token_hash=:hash AND used_at IS NULL AND expires_at>SYS_EXTRACT_UTC(SYSTIMESTAMP) FOR UPDATE`,
         { hash: digest(value) },
       );
       ensure(t, 400, "유효하지 않거나 만료된 링크입니다.");
       await loadUser(c, t.USER_ID);
       await c.execute(
-        `UPDATE user_account SET password_info=:hash,password_changed_at=SYSTIMESTAMP,failed_login_count=0,locked_until=NULL WHERE user_id=:id`,
+        `UPDATE user_account SET password_info=:hash,password_changed_at=SYS_EXTRACT_UTC(SYSTIMESTAMP),failed_login_count=0,locked_until=NULL WHERE user_id=:id`,
         { hash, id: t.USER_ID },
       );
       await c.execute(
-        "UPDATE password_reset_token SET used_at=SYSTIMESTAMP WHERE user_id=:id AND used_at IS NULL",
+        "UPDATE password_reset_token SET used_at=SYS_EXTRACT_UTC(SYSTIMESTAMP) WHERE user_id=:id AND used_at IS NULL",
         { id: t.USER_ID },
       );
       await revoke(c, t.USER_ID);

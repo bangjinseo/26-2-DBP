@@ -65,7 +65,7 @@ export function authenticated(db) {
     req.user = await db.transaction(async (c) => {
       const s = await one(
         c,
-        `SELECT user_id FROM auth_session WHERE token_hash=:hash AND revoked_at IS NULL AND expires_at>SYSTIMESTAMP AND refresh_expires_at>SYSTIMESTAMP`,
+        `SELECT user_id FROM auth_session WHERE token_hash=:hash AND revoked_at IS NULL AND expires_at>SYS_EXTRACT_UTC(SYSTIMESTAMP) AND refresh_expires_at>SYS_EXTRACT_UTC(SYSTIMESTAMP)`,
         { hash: digest(value) },
       );
       ensure(s, 401, "세션이 만료되었습니다.");
@@ -104,14 +104,14 @@ export async function issueSession(c, userId) {
   const access = token(),
     refresh = token();
   await c.execute(
-    `INSERT INTO auth_session(user_id,token_hash,refresh_hash,expires_at,refresh_expires_at) VALUES(:id,:access,:refresh,SYSTIMESTAMP+INTERVAL '15' MINUTE,SYSTIMESTAMP+INTERVAL '7' DAY)`,
-    { id: userId, access: digest(access), refresh: digest(refresh) },
+    `INSERT INTO auth_session(user_id,token_hash,refresh_hash,expires_at,refresh_expires_at) VALUES(:id,:accessHash,:refresh,SYS_EXTRACT_UTC(SYSTIMESTAMP)+INTERVAL '15' MINUTE,SYS_EXTRACT_UTC(SYSTIMESTAMP)+INTERVAL '7' DAY)`,
+    { id: userId, accessHash: digest(access), refresh: digest(refresh) },
   );
   return { access, refresh };
 }
 export async function revoke(c, userId) {
   await c.execute(
-    `UPDATE auth_session SET revoked_at=SYSTIMESTAMP WHERE user_id=:id AND revoked_at IS NULL`,
+    `UPDATE auth_session SET revoked_at=SYS_EXTRACT_UTC(SYSTIMESTAMP) WHERE user_id=:id AND revoked_at IS NULL`,
     { id: userId },
   );
 }

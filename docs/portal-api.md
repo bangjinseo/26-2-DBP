@@ -40,7 +40,7 @@
 
 ## 학생
 
-학생 읽기: STUDENT + STUDENT_SELF_READ + 본인 소유. 관리자 읽기: ADMIN/MASTER + STUDENT_MANAGE_READ. 본인 권한을 가진 관리자가 전체 학생을 조회하는 것으로 확대하지 않는다.
+학생 읽기: STUDENT + STUDENT_SELF_READ + 본인 소유. 관리자 읽기: ADMIN/MASTER + STUDENT_MANAGE. 본인 권한을 가진 관리자가 전체 학생을 조회하는 것으로 확대하지 않는다.
 
 | Method / 경로 | query 또는 body | 권한 / 응답 |
 |---|---|---|
@@ -57,7 +57,7 @@
 
 ## TOPCIT
 
-학생 읽기: STUDENT + TOPCIT_SELF_READ + 본인 소유. 관리자 읽기: ADMIN/MASTER + TOPCIT_MANAGE_READ. 쓰기: ADMIN/MASTER + TOPCIT_MANAGE.
+학생 읽기: STUDENT + TOPCIT_SELF_READ + 본인 소유. 관리자 읽기: ADMIN/MASTER + TOPCIT_MANAGE. 쓰기: ADMIN/MASTER + TOPCIT_MANAGE.
 
 | Method / 경로 | query 또는 body | 처리 |
 |---|---|---|
