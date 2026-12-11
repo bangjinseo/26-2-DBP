@@ -62,7 +62,7 @@ GET    /api/surveys/:id/results
 GET    /api/surveys/:id/results?format=csv
 ```
 
-조사 생성·상태 변경·문항 관리·학생 응답은 기존 `SATISFACTION_WORKFLOW`를 사용한다. 강연 출석은 참가 신청 CSV를 관리자가 올리는 흐름이며 일반 참가자용 공개 신청 폼은 별도 인증·UI 담당 범위다.
+조사 생성·상태 변경·문항 관리·학생 응답은 기존 `SATISFACTION_WORKFLOW`를 사용한다. 일반 참가자는 `prototype/lecture-registration.html` 공개 폼에서 신청하고, 학생 신청·출석은 공통 인증 사용자 ID를 API 헤더에 연결해야 한다.
 
 ## 예산 조회
 
