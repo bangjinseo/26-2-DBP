@@ -1,4 +1,158 @@
-# PBL 미션 2 Oracle 데이터베이스 구현
+# SW중심대학 통합 운영 포털 — PBL4 지선 담당
+
+작업 브랜치: **`jiseon`**. React + TypeScript + Vite 화면과 모듈형 Express API를 추가했다. 기존 USER_ACCOUNT/ROLE/PERMISSION/ROLE_PERMISSION/STUDENT/STUDENT_CHANGE_REQUEST/TOPCIT_ROUND/TOPCIT_SCORE 및 `STUDENT_TOPCIT_WORKFLOW`를 재사용한다. 예산·강연·마일리지·만족도 업무 코드와 기존 SQL·패키지는 수정하지 않았다.
+
+## 구현 내용과 검증 상태
+
+- 공통 UI 16종, 로그인·로그아웃·가입 신청·마스터 승인, 사용자 상태·역할 관리, 비밀번호 변경·재설정, 세션 갱신.
+- 학생 목록·상세·본인 조회 제한, 변경 요청·승인·반려, 학적 변경·이력.
+- TOPCIT 회차·점수 등록/수정, 본인 점수 조회, 회차·학과·학년별 집계.
+- 목록 중심 화면: 검색 → 작업 도구 → 표 → 상세 Drawer. 권한에 따른 메뉴·작업 표시 및 서버 권한 검사.
+- 현재 로컬 빌드·자동 테스트 결과와 실제 Oracle 검증 여부는 아래 테스트 절에 구분한다. 실제 DB와 SMTP 설정이 없으면 정상 업무·메일 발송을 시연할 수 없다.
+
+## 변경 파일 목록
+
+| 파일 | 내용 |
+|---|---|
+| `.gitignore` | 의존성·빌드·테스트 생성물 제외 |
+| `sql/10_portal_auth_migration.sql` | 계정 확장, 교수 역할, 가입/세션/로그인/재설정 테이블, 시퀀스, 상태 동기화 트리거 |
+| `api/package.json`, `api/package-lock.json`, `api/.env.example` | API 의존성·명령·설정 예시 |
+| `api/src/app.mjs`, `server.mjs` | Express 조립, 보안 헤더·Origin 검사·요청 제한·오류 응답, SMTP |
+| `api/src/db.mjs`, `security.mjs`, `validation.mjs` | Oracle 트랜잭션·인증/권한·입력 검증 |
+| `api/src/modules/auth.mjs`, `admin.mjs`, `students.mjs`, `topcit.mjs` | 도메인별 라우터 |
+| `api/scripts/provision.mjs`, `check-db.mjs` | 운영자 계정 설정 및 읽기 전용 스키마 검사 |
+| `api/test/portal.test.mjs`, `oracle.integration.mjs` | API 대역 테스트 및 실제 Oracle 통합 테스트 |
+| `web/package.json`, `package-lock.json`, `tsconfig.json`, `vite.config.ts`, `index.html` | React/TypeScript/Vite HTTPS 개발 환경 |
+| `web/src/components/index.tsx`, `styles.css` | 공통 UI와 관리자 화면 스타일 |
+| `web/src/main.tsx`, `App.tsx`, `api.ts` | 앱 진입·인증 상태·권한 메뉴·API 클라이언트 |
+| `web/src/pages/Auth.tsx`, `Forms.tsx`, `PortalPage.tsx` | 인증·입력·목록/상세 업무 화면 |
+| `web/playwright.config.ts`, `web/tests/portal.spec.ts` | 브라우저 화면 테스트 |
+| `docs/common-components.md`, `docs/portal-api.md`, `verification/pbl4-local-tests.txt` | 팀원 계약·명세·검증 기록 |
+| `README.md` | 실행·DB·계정·테스트와 인수인계 |
+
+## DB 마이그레이션
+
+1. 전용 Oracle 실습 스키마를 준비한다. 기존 팀 DB가 있다면 객체와 백업 상태를 먼저 확인한다. 기존 자료를 다시 생성하거나 삭제하지 않는다.
+2. **빈 스키마에서만** 기존 `sql/run_demo.sql`을 SQL Developer F5로 실행해 공통 구조·패키지·시드를 만든다. 기존 구축 스키마에서는 생략한다.
+3. 같은 스키마에서 **추가** `sql/10_portal_auth_migration.sql`을 한 번 실행한다. 이후 기존 시드를 다시 실행하지 않는다.
+4. `npm run check:db --prefix api`로 필요한 테이블·컬럼과 패키지/트리거 VALID 상태, 컴파일 오류 여부를 읽기 전용으로 확인한다.
+
+추가 계정 컬럼: email, account_status, last_login_at, failed_login_count, locked_until, password_changed_at. 상태는 PENDING/ACTIVE/REJECTED/SUSPENDED이며 기존 is_active를 트리거로 동기화한다. 기존 활성 계정은 ACTIVE로 이관하지만 **가상 해시는 사용할 수 없고 운영자 설정이 필요**하다. 교수 역할은 기존 role_id/user_type 복합 FK를 유지해 추가한다. USER_MANAGE는 MASTER에만 부여하고 교수에게 학생·TOPCIT 권한을 임의 부여하지 않는다.
+
+Oracle DDL은 자동 커밋되므로 이 스크립트는 전체 롤백·재실행 가능한 마이그레이션이 아니다. 중간 실패 시 상태를 먼저 확인하고 스키마 백업에서 복구하거나 남은 문장을 검토해 적용한다. 자동 DROP·초기화 스크립트는 없다. 번호 충돌을 피하기 위해 새 사용자 시퀀스는 현재 MAX(user_id)+1에서 시작하며, 역할·권한 ID도 기존 최대값 다음으로 추가한다. 팀원은 이후 사용자 ID를 임의 MAX+1로 생성하지 말고 이 시퀀스를 사용해야 한다.
+
+## 실행 방법
+
+Windows PowerShell에서 `node`가 인식되지 않으면 저장소 루트에서 아래 실행기를 사용한다. PATH의 Node 또는 설치된 Codex 런타임의 Node를 자동으로 찾는다. 실행 정책은 해당 프로세스에만 적용한다.
+
+```powershell
+powershell.exe -NoExit -ExecutionPolicy Bypass -File .\start-portal.ps1 api
+# 별도 창
+powershell.exe -NoExit -ExecutionPolicy Bypass -File .\start-portal.ps1 web
+```
+
+Node.js 22.12 이상과 npm, Oracle 접속 환경이 필요하다. node-oracledb Thin 모드이므로 별도 Oracle Client는 필요 없다.
+
+```powershell
+# 저장소 루트
+npm ci --prefix api
+npm ci --prefix web
+Copy-Item api/.env.example api/.env
+# api/.env에 DB_USER, DB_PASSWORD, DB_CONNECT_STRING 입력
+# APP_ORIGIN=https://localhost:5173 유지 (접속 주소도 동일하게 사용)
+npm run check:db --prefix api
+npm start --prefix api
+```
+
+다른 터미널:
+
+```powershell
+npm run dev --prefix web
+```
+
+브라우저에서 `https://localhost:5173`을 연다. 개발용 self-signed 인증서이므로 로컬 인증서 신뢰 설정이 필요할 수 있다. Vite가 `/api`를 loopback `127.0.0.1:8788`로 전달한다. 쿠키의 Secure 설정을 해제하지 않는다. `http://` 또는 `https://127.0.0.1` 등 다른 Origin으로 열면 인증 쿠키/Origin 검사가 일치하지 않는다.
+
+`npm run build --prefix web`의 `web/dist`를 운영 HTTPS 서버에 배치하고 같은 Origin의 `/api`를 포털 API에 reverse proxy한다. `vite preview`만으로 API를 연결하는 운영 배포를 대신하지 않는다. HTTPS·SMTP·운영 DB 배포는 별도 환경 설정이다. 개발에서는 Vite HTTPS 프록시만 사용한다.
+
+비밀번호 찾기는 `.env.example`의 SMTP_HOST/SMTP_PORT/SMTP_USER/SMTP_PASSWORD/SMTP_FROM 설정이 필요하다. 토큰은 메일 링크의 fragment로 전달하며 화면이 읽은 뒤 주소에서 제거한다. API는 토큰 해시만 저장한다. SMTP 미설정 시 API는 503으로 알린다.
+
+## 테스트 계정 설정
+
+| 기존 시드 아이디 | 역할 | 연결 |
+|---|---|---|
+| master_demo | MASTER | 가입 승인·사용자 관리 |
+| admin_demo | ADMIN | 학생·TOPCIT 처리 |
+| student_demo_1 ~ student_demo_10 | STUDENT | 기존 학생 1~10 본인 정보 |
+
+공용 평문 비밀번호를 Git에 넣지 않는다. 운영자 CLI로 각 테스트 계정의 비밀번호와 복구 이메일을 설정한다. 기존 학생 연결은 바꾸지 않는다.
+
+```powershell
+# api/.env의 DB 접속 정보가 설정된 상태. 기존 계정 한 명마다 실행.
+$env:PROVISION_LOGIN='master_demo'
+$env:PROVISION_EMAIL='master@example.invalid'
+$env:PROVISION_EXISTING='YES'
+# PowerShell 7: 비밀번호를 명령 기록에 남기지 않고 환경변수로 전달
+$env:PROVISION_PASSWORD=Read-Host '테스트 계정 비밀번호 (12자 이상)' -MaskInput
+npm run provision --prefix api
+Remove-Item Env:PROVISION_PASSWORD
+```
+
+admin_demo, student_demo_1에도 위 절차를 반복한다. 새 MASTER가 필요하면 존재하지 않는 PROVISION_LOGIN과 PROVISION_ROLE=MASTER를 운영자 환경에서 지정한다. 공개 회원가입에서는 MASTER를 생성할 수 없다. 일반관리자·담당 교수는 화면에서 가입 신청 후 master_demo의 가입 승인 화면에서 처리한다. 기존 학생 계정의 복구용 이메일은 각자 다른 주소를 사용한다. `example.invalid`는 실제 메일 수신이 되지 않으므로 SMTP 시연에는 본인 수신 가능한 테스트 주소를 사용한다.
+
+## API 명세와 권한
+
+전체 body/query/응답·오류 계약: [포털 API 명세](docs/portal-api.md).
+
+- 인증: POST `/api/auth/register`, `/login`, `/logout`, `/refresh`, `/change-password`, `/forgot-password`, `/reset-password`; GET `/api/auth/me`.
+- 관리: GET `/api/admin/signup-requests`, `/users`; PATCH `/api/admin/signup-requests/:id/approve`, `/:id/reject`, `/api/admin/users/:id/status`, `/:id/role`.
+- 학생: GET `/api/students`, `/:id`, `/codes`, `/change-requests`, `/change-requests/:id`; POST `/:id/change-requests`; PATCH `/change-requests/:id`, `/:id/status`.
+- TOPCIT: GET `/api/topcit/rounds`, `/scores`, `/summary`; POST `/rounds`, `/scores`; PATCH `/scores/:id`.
+
+actor는 요청 body가 아닌 세션의 req.user.userId를 사용한다. 학생의 소유 범위와 관리자 기능권한을 함께 검사한다. 토큰은 HttpOnly/Secure/SameSite 쿠키로만 전달하고 localStorage에 넣지 않는다. 변경과 CHANGE_LOG는 동일 Oracle 연결·트랜잭션으로 처리하며 패키지 자체 COMMIT은 추가하지 않았다.
+
+## 공통 컴포넌트와 팀원 사용법
+
+[공통 UI 사용 계약과 예제](docs/common-components.md). `web/src/components`에서 AppLayout, Sidebar, PageHeader, SearchPanel, ActionToolbar, DataTable, Tabs, Drawer, Modal, ConfirmDialog, Pagination, Toast, EmptyState, LoadingState, ErrorState, PermissionGuard를 가져온다.
+
+공통 UI를 먼저 구현하고 위 사용 문서를 작성했다. 다른 팀원은 화면에 고유 업무만 추가하고 동일 레이아웃·표·상세 패널을 사용한다. `UserContext`는 `/auth/me` 결과를 공급한다. `PermissionGuard`는 화면 표시용이며 실제 통제는 서버에서도 수행한다. API 요청은 `web/src/api.ts`의 request/mutate를 사용한다. 계정 또는 DB 비밀번호를 프런트엔드 환경변수에 넣지 않는다.
+
+## 정상·실패 테스트
+
+```powershell
+npm test --prefix api
+npm run build --prefix web
+# 최초 한 번 브라우저 설치
+cd web
+npx playwright install chromium
+cd ..
+npm test --prefix web
+
+# 실제 Oracle: migration 완료된 전용 fixture 스키마에서만
+$env:ALLOW_ORACLE_TEST='YES'
+npm run test:oracle --prefix api
+Remove-Item Env:ALLOW_ORACLE_TEST
+```
+
+실제 Oracle 통합 테스트는 임시 비밀번호·신청·점수·학적 데이터를 같은 연결에서 만들고 종료 시 전부 ROLLBACK한다. 시퀀스/identity 번호는 롤백되지 않아 테스트 후 번호에 공백이 생길 수 있다. 업무 API별 성공 커밋을 검증하는 대역 테스트와, 실제 Oracle 제약·패키지를 검증하는 통합 테스트를 분리했다. 통합 테스트를 공유 운영 스키마에 실행하지 않는다.
+
+| 검사 | 로컬 결과 (2026-12-11) | 검증 범위 |
+|---|---|---|
+| TypeScript + Vite | 통과 | 타입·프로덕션 번들 |
+| API 자동 테스트 | 47개 통과 | 정상 로그인·쿠키·승인·세션 actor, 미인증·위조 Origin·권한 우회·점수 경계·중복 오류·롤백·가상 해시 차단 |
+| 브라우저 테스트 | 6개 통과 | API 응답 대역을 사용한 화면/권한 메뉴/상세/입력/모바일/재설정 링크 |
+| npm audit (api/web) | 취약점 0개 | 설치 lockfile 기준 |
+| Oracle 통합 테스트 | **미실행: DB 접속 설정 대기** | 실제 DB 성공으로 보고하지 않음 |
+| SMTP 실발송 | **미실행: SMTP 설정 필요** | 메일 전달/수신은 별도 검증 |
+
+상세 실행 기록: [PBL4 로컬 테스트](verification/pbl4-local-tests.txt). 이전 PBL2 Oracle 검증 결과는 아래에 보존하며, 이번 인증 마이그레이션의 Oracle 실행 성공을 뜻하지 않는다.
+
+구현 시 참고: [Express 5 오류 처리](https://expressjs.com/en/guide/error-handling/), [node-oracledb 트랜잭션](https://node-oracledb.readthedocs.io/en/latest/user_guide/txn_management.html), [Vite 시작 안내](https://vite.dev/guide/).
+
+---
+
+# 기존 PBL 미션 2 Oracle 데이터베이스 구현 기록
+
+아래는 이전 DB 과제 범위와 검증 이력이다. ‘실제 로그인 제외’ 등은 당시 범위이며 PBL4 추가 구현은 위 절을 따른다.
 
 Oracle AI Database 26ai Free와 SQL Developer의 스크립트 실행(F5)을 기준으로 한 팀 통합 실습 저장소다.
 현재 `jinseo` 브랜치는 마일리지·예산, 학생 인적사항·TOPCIT, 프로그램 만족도 구현을 통합한 상태다.

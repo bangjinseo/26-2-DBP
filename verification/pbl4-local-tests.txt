@@ -1,0 +1,114 @@
+PBL4 local verification — 2026-12-11 (Asia/Seoul)
+Branch: jiseon
+Node: v24.22.3 / Windows
+Oracle: NOT RUN. api/.env has not been supplied; integration suite reports SKIP.
+SMTP actual delivery: NOT RUN.
+API tests use a database adapter double. Browser tests intercept API responses.
+No actual Oracle success is inferred from these local tests.
+
+=== api ===
+
+> test
+> node --test test/*.test.mjs
+
+✔ score accepts 0 (2.1188ms)
+✔ score accepts 1 (0.201ms)
+✔ score accepts 999 (0.2251ms)
+✔ score accepts 1000 (0.2797ms)
+✔ score rejects -1 (1.1993ms)
+✔ score rejects 1001 (0.2592ms)
+✔ score rejects 680.1 (0.2111ms)
+✔ score rejects null (0.1652ms)
+✔ score rejects 500 (0.1827ms)
+✔ score rejects NaN (0.5048ms)
+✔ password rejects short and bcrypt truncation inputs (0.4367ms)
+✔ invalid calendar date rejected (2.6091ms)
+✔ transaction commits only success and closes connection (8.7266ms)
+✔ audit failure rolls back business operation (2.3742ms)
+✔ anonymous request cannot read students (84.0747ms)
+✔ forged Origin rejected before business query (34.222ms)
+✔ missing Origin rejected (9.7071ms)
+✔ malformed JSON is a client error (8.9857ms)
+✔ public registration rejects MASTER (12.5447ms)
+✔ student cannot access administration (7.8719ms)
+✔ professor has no default student read access (7.9317ms)
+✔ admin self-read permission cannot become all-student access (8.2144ms)
+✔ student list always binds session owner, ignores forged actor query (10.005ms)
+✔ other student detail is not exposed (9.5668ms)
+✔ student cannot submit changes for another student (8.7144ms)
+✔ student change actor comes from session and uses existing package (7.1006ms)
+✔ student cannot write TOPCIT even with forged actor (8.107ms)
+✔ student cannot read aggregate results (9.8183ms)
+✔ student scores are restricted by session owner (6.8657ms)
+✔ admin score writes bound values and session actor (7.8113ms)
+✔ fractional score rejected before package execution (7.6392ms)
+✔ Oracle duplicate student/round maps to 409 and rolls back (8.2754ms)
+✔ master cannot demote own account (7.7605ms)
+✔ pending account cannot be activated through status bypass (12.0597ms)
+✔ approval executes account, request and audit in one transaction (8.4925ms)
+✔ repeated approval is rejected (7.386ms)
+✔ login sets HttpOnly Secure SameSite cookies and hashes tokens (14.7715ms)
+✔ PENDING login denied (9.4827ms)
+✔ REJECTED login denied (9.209ms)
+✔ SUSPENDED login denied (8.7009ms)
+✔ inactive and locked users cannot log in (14.8493ms)
+✔ failed login persists counter and history (7.2241ms)
+✔ logout revokes hashed cookies and clears browser cookies (6.642ms)
+✔ refresh rotates both token hashes under lock (6.904ms)
+✔ reset token reuse/expiration rejected (477.4506ms)
+API failure INTERNAL_ERROR
+✔ missing mail configuration returns 503 without pretending delivery (9.1921ms)
+✔ legacy fake hash cannot authenticate against timing dummy (453.8893ms)
+ℹ tests 47
+ℹ suites 0
+ℹ pass 47
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2594.6795
+
+
+=== build ===
+
+> sw-portal-web@1.0.0 build
+> tsc --noEmit && vite build
+
+vite v7.3.8 building client environment for production...
+transforming...
+✓ 34 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                   0.38 kB │ gzip:  0.31 kB
+dist/assets/index-BZGIZoTH.css    3.75 kB │ gzip:  1.39 kB
+dist/assets/index-Cz7k044H.js   243.20 kB │ gzip: 76.52 kB
+✓ built in 1.24s
+
+
+=== browser ===
+
+> sw-portal-web@1.0.0 test
+> playwright test
+
+[WebServer] (node:34204) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+[WebServer] (Use `node --trace-warnings ...` to show where the warning was created)
+
+Running 6 tests using 1 worker
+
+(node:28072) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ok 1 tests\portal.spec.ts:96:1 › student list, own detail, change request, no admin navigation (1.4s)
+  ok 2 tests\portal.spec.ts:123:1 › master TOPCIT summary and score edit modal (773ms)
+  ok 3 tests\portal.spec.ts:141:1 › login and signup role choices (560ms)
+  ok 4 tests\portal.spec.ts:157:1 › reset link survives StrictMode and removes token from address bar (422ms)
+  ok 5 tests\portal.spec.ts:177:1 › API failure and empty state are visible (472ms)
+  ok 6 tests\portal.spec.ts:190:1 › mobile list does not overflow document and drawer closes with Escape (551ms)
+
+  6 passed (8.6s)
+
+
+=== audit ===
+found 0 vulnerabilities
+found 0 vulnerabilities
+
+
