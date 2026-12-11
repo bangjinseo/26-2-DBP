@@ -17,12 +17,15 @@ END;
 /
 @@02_seed.sql
 @@03_satisfaction_seed.sql
+@@10_portal_auth_migration.sql
+@@11_student_topcit_workflow_update.sql
 @@10_budget_operations.sql
 @@10_lecture_workflow.sql
+@@12_portal_operations_permissions.sql
 DECLARE v NUMBER;
 BEGIN
  SELECT COUNT(*) INTO v FROM user_errors;
- IF v>0 THEN RAISE_APPLICATION_ERROR(-20802,'Budget or lecture compile errors: query USER_ERRORS'); END IF;
+ IF v>0 THEN RAISE_APPLICATION_ERROR(-20802,'Portal workflow compile errors: query USER_ERRORS'); END IF;
 END;
 /
 @@03_queries.sql

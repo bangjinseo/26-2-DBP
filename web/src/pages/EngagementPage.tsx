@@ -1,0 +1,152 @@
+import { useEffect, useState, type FormEvent } from "react";
+import {
+  PageHeader, SearchPanel, ActionToolbar, DataTable, Drawer, Pagination,
+  LoadingState, ErrorState, PermissionGuard, useToast, type User, type Column,
+} from "../components";
+import { request, mutate } from "../api";
+import { EditForm, type Field, type FormSpec } from "./Forms";
+
+type Row = Record<string, string | number | null>;
+type List = { items: Row[]; hasNext: boolean };
+type Options = { programs: Row[]; mileageStandards: Row[]; professors: Row[] };
+const labels: Record<string, string> = {
+  PROGRAM_ID: "프로그램 ID", PROGRAM_NAME: "프로그램명", PROGRAM_TYPE: "유형", PROGRAM_DATE: "운영일", HOST_ORG: "주관 기관",
+  LECTURE_ID: "강연 ID", TITLE: "강연명", LECTURER_NAME: "강사", LOCATION: "장소", LECTURE_START_AT: "시작", LECTURE_END_AT: "종료",
+  CAPACITY: "정원", STATUS: "상태", REGISTRATION_COUNT: "신청", PENDING_ATTENDANCE_COUNT: "검토 대기", CONFIRMED_ATTENDANCE_COUNT: "확정 출석",
+  ATTENDANCE_ID: "출석 ID", PARTICIPANT_NAME: "참가자", PARTICIPANT_TYPE: "구분", CHECKED_AT: "입장일시", CONFIRMATION_STATUS: "확정 상태", IS_UNREGISTERED: "미신청 출석",
+  APPLICATION_ID: "신청 ID", STUDENT_NO: "학번", STUDENT_NAME: "학생", LECTURE_TITLE: "강연", APPLIED_MILEAGE: "신청 점수", EARNED_MILEAGE: "적립 점수", APPLIED_AT: "신청일",
+  SURVEY_ID: "조사 ID", SURVEY_NAME: "조사명", START_DATE: "시작일", END_DATE: "종료일", SURVEY_STATUS: "상태", RESPONSE_COUNT: "완료 응답",
+};
+const titles: Record<string, string> = { programs: "프로그램", lectures: "강연 관리", attendance: "출석 관리", mileage: "마일리지 관리", surveys: "프로그램 만족도" };
+const show = (v: Row[string]) => v === null || v === undefined ? "—" : typeof v === "string" && /^\d{4}-\d{2}-\d{2}T/.test(v) ? new Date(v).toLocaleString("ko-KR") : String(v);
+const fieldValue = (v: Row[string] | undefined) => v ?? undefined;
+const options = (rows: Row[], id: string, label: string) => rows.map((r) => ({ value: String(r[id]), label: String(r[label]) }));
+const reason: Field = { name: "reason", label: "처리 사유", multiline: true, maxLength: 500 };
+
+export function EngagementPage({ pageId, user }: { pageId: string; user: User }) {
+  const [page, setPage] = useState(1), [q, setQ] = useState(""), [status, setStatus] = useState(""), [query, setQuery] = useState(""), [version, setVersion] = useState(0);
+  const [data, setData] = useState<List>({ items: [], hasNext: false }), [busy, setBusy] = useState(true), [error, setError] = useState("");
+  const [selected, setSelected] = useState<Row | null>(null), [detailRows, setDetailRows] = useState<Row[]>([]), [detailBusy, setDetailBusy] = useState(false);
+  const [form, setForm] = useState<FormSpec | null>(null), [lectureOptions, setLectureOptions] = useState<Options>({ programs: [], mileageStandards: [], professors: [] });
+  const [qr, setQr] = useState<{ tokenId: number; qrDataUrl: string; checkInUrl: string } | null>(null), [surveyResult, setSurveyResult] = useState<Row[]>([]), [responseId, setResponseId] = useState<number | null>(null);
+  const toast = useToast();
+  const path = pageId === "programs" ? "/programs" : pageId === "mileage" ? "/mileage" : pageId === "surveys" ? "/surveys" : "/lectures";
+  useEffect(() => {
+    let live = true; setBusy(true); setError("");
+    request<List>(`${path}?page=${page}&${query}`).then((r) => live && setData(r)).catch((e) => live && setError(e.message)).finally(() => live && setBusy(false));
+    return () => { live = false; };
+  }, [path, page, query, version]);
+  useEffect(() => {
+    if (user.permissions.includes("LECTURE_MANAGE")) void request<Options>("/lectures/options").then(setLectureOptions).catch(() => {});
+  }, [user]);
+  useEffect(() => {
+    if (!selected) { setDetailRows([]); return; }
+    let detailPath = "";
+    if (pageId === "lectures") detailPath = `/lectures/${selected.LECTURE_ID}/registrations`;
+    if (pageId === "attendance") detailPath = `/lectures/${selected.LECTURE_ID}/attendance`;
+    if (pageId === "surveys") detailPath = `/surveys/${selected.SURVEY_ID}/questions`;
+    if (!detailPath) return;
+    setDetailBusy(true);
+    request<Record<string, Row[]>>(detailPath).then((r) => setDetailRows(r.registrations || r.attendance || r.questions || [])).catch((e) => setError(e.message)).finally(() => setDetailBusy(false));
+  }, [selected, pageId, version]);
+  function reload(message?: string) { setVersion((v) => v + 1); if (message) toast(message); }
+  function edit(title: string, path: string, method: string, fields: Field[], extra?: Record<string, unknown>) { setForm({ title, path, method, fields, extra }); }
+  function run(path: string, body: object, message: string) { void mutate(path, "POST", body).then(() => reload(message)).catch((e) => setError(e.message)); }
+  function search(e: FormEvent) { e.preventDefault(); const p = new URLSearchParams(); if (q) p.set("q", q); if (status) p.set("status", status); setQuery(p.toString()); setPage(1); }
+  const lectureFields = (row?: Row): Field[] => [
+    { name: "programId", label: "프로그램", type: "number", value: fieldValue(row?.PROGRAM_ID), options: options(lectureOptions.programs, "PROGRAM_ID", "PROGRAM_NAME") },
+    { name: "title", label: "강연명", value: fieldValue(row?.TITLE), maxLength: 150 }, { name: "lecturerName", label: "강사명", value: fieldValue(row?.LECTURER_NAME), maxLength: 100 },
+    { name: "location", label: "장소", value: fieldValue(row?.LOCATION), maxLength: 200 },
+    { name: "lectureStartAt", label: "시작 일시", type: "datetime-local", value: typeof row?.LECTURE_START_AT === "string" ? row.LECTURE_START_AT.slice(0, 16) : undefined },
+    { name: "lectureEndAt", label: "종료 일시", type: "datetime-local", value: typeof row?.LECTURE_END_AT === "string" ? row.LECTURE_END_AT.slice(0, 16) : undefined },
+    { name: "capacity", label: "정원", type: "number", min: 1, value: row?.CAPACITY ?? 500 },
+    { name: "mileageStandardId", label: "마일리지 기준", type: "number", required: false, value: row?.MILEAGE_STANDARD_ID ?? "", options: [{ value: "", label: "미지정" }, ...options(lectureOptions.mileageStandards, "STANDARD_ID", "PROGRAM_NAME")] },
+  ];
+  const columnsMap: Record<string, string[]> = {
+    programs: ["PROGRAM_ID", "PROGRAM_NAME", "PROGRAM_TYPE", "PROGRAM_DATE", "HOST_ORG"],
+    lectures: ["TITLE", "PROGRAM_NAME", "LECTURER_NAME", "LOCATION", "LECTURE_START_AT", "STATUS", "REGISTRATION_COUNT"],
+    attendance: ["TITLE", "LECTURER_NAME", "LECTURE_START_AT", "STATUS", "PENDING_ATTENDANCE_COUNT", "CONFIRMED_ATTENDANCE_COUNT"],
+    mileage: ["APPLICATION_ID", "STUDENT_NO", "STUDENT_NAME", "LECTURE_TITLE", "APPLIED_MILEAGE", "EARNED_MILEAGE", "STATUS", "APPLIED_AT"],
+    surveys: ["SURVEY_NAME", "PROGRAM_NAME", "START_DATE", "END_DATE", "SURVEY_STATUS", "RESPONSE_COUNT"],
+  };
+  const columns: Column<Row>[] = columnsMap[pageId].map((key) => ({ key, header: labels[key], render: (row) => show(row[key]) }));
+  if (pageId === "mileage" && user.permissions.includes("MILEAGE_PROCESS")) columns.push({ key: "revoke", header: "처리", render: (row) => row.STATUS === "APPROVED" ? <button onClick={() => edit("마일리지 회수", `/mileage-applications/${row.APPLICATION_ID}/revoke`, "POST", [reason])}>회수</button> : "—" });
+  if (["lectures", "attendance", "surveys"].includes(pageId)) columns.push({ key: "detail", header: "상세", render: (row) => <button onClick={() => setSelected(row)}>상세 보기</button> });
+
+  return <>
+    <PageHeader title={titles[pageId]} description="검색과 표를 중심으로 조회하고 선택한 업무는 상세 패널에서 처리합니다." />
+    <SearchPanel onSearch={search}>
+      <label>검색<input value={q} onChange={(e) => setQ(e.target.value)} maxLength={100} /></label>
+      {["lectures", "attendance"].includes(pageId) && <label>상태<select value={status} onChange={(e) => setStatus(e.target.value)}><option value="">전체</option>{["DRAFT", "RECRUITING", "ATTENDANCE", "COMPLETED", "CANCELLED"].map((s) => <option key={s}>{s}</option>)}</select></label>}
+      {pageId === "surveys" && <label>상태<select value={status} onChange={(e) => setStatus(e.target.value)}><option value="">전체</option>{["DRAFT", "OPEN", "CLOSED"].map((s) => <option key={s}>{s}</option>)}</select></label>}
+    </SearchPanel>
+    <ActionToolbar><strong>조회 {data.items.length}건</strong><button onClick={() => reload()}>새로고침</button>
+      {pageId === "lectures" && <PermissionGuard anyOf={["LECTURE_MANAGE"]}><button onClick={() => edit("강연 등록", "/lectures", "POST", lectureFields())}>강연 등록</button></PermissionGuard>}
+      {pageId === "surveys" && <PermissionGuard anyOf={["SATISFACTION_MANAGE"]}><button onClick={() => edit("만족도 조사 등록", "/surveys", "POST", [
+        { name: "programId", label: "프로그램", type: "number", options: options(lectureOptions.programs, "PROGRAM_ID", "PROGRAM_NAME") },
+        { name: "lectureId", label: "연결 강연 ID", type: "number", required: false }, { name: "name", label: "조사명", maxLength: 150 },
+        { name: "startDate", label: "시작일", type: "date" }, { name: "endDate", label: "종료일", type: "date" },
+      ])}>조사 등록</button></PermissionGuard>}
+    </ActionToolbar>
+    {error ? <ErrorState message={error} onRetry={() => reload()} /> : busy ? <LoadingState /> : <DataTable<Row> rows={data.items} columns={columns} rowKey={(row) => String(row.PROGRAM_ID ?? row.LECTURE_ID ?? row.APPLICATION_ID ?? row.SURVEY_ID)} />}
+    <Pagination page={page} hasNext={data.hasNext} onChange={setPage} />
+    <Drawer open={!!selected} title={`${titles[pageId]} 상세`} onClose={() => { setSelected(null); setQr(null); setSurveyResult([]); setResponseId(null); }}>
+      {selected && <dl className="detail-grid">{columnsMap[pageId].map((key) => <div key={key} style={{ display: "contents" }}><dt>{labels[key]}</dt><dd>{show(selected[key])}</dd></div>)}</dl>}
+      {selected && pageId === "lectures" && <ActionToolbar>
+        <PermissionGuard anyOf={["LECTURE_MANAGE"]}>
+          <button onClick={() => edit("강연 수정", `/lectures/${selected.LECTURE_ID}`, "PATCH", lectureFields(selected).filter((f) => f.name !== "programId"))}>수정</button>
+          {selected.STATUS === "DRAFT" && <button onClick={() => run(`/lectures/${selected.LECTURE_ID}/open`, { reason: "참가 모집 시작" }, "참가 모집을 시작했습니다.")}>모집 시작</button>}
+          {selected.STATUS === "RECRUITING" && <button onClick={() => run(`/lectures/${selected.LECTURE_ID}/start-attendance`, { reason: "출석 접수 시작" }, "출석 접수를 시작했습니다.")}>출석 시작</button>}
+          {!["COMPLETED", "CANCELLED"].includes(String(selected.STATUS)) && <button onClick={() => run(`/lectures/${selected.LECTURE_ID}/cancel`, { reason: "강연 취소" }, "강연을 취소했습니다.")}>취소</button>}
+          <button onClick={() => edit("담당 교수 배정", `/lectures/${selected.LECTURE_ID}/professor`, "POST", [
+            { name: "professorId", label: "교수", type: "number", options: options(lectureOptions.professors, "PROFESSOR_ID", "NAME") },
+            { name: "userId", label: "연결 사용자 ID", type: "number" },
+          ])}>담당 교수</button>
+          <button onClick={() => edit("참가자 CSV 가져오기", `/lectures/${selected.LECTURE_ID}/registrations/import`, "POST", [{ name: "csv", label: "UTF-8 CSV", multiline: true, maxLength: 100000 }])}>CSV 가져오기</button>
+          <button onClick={() => void mutate<{ tokenId: number; qrDataUrl: string; checkInUrl: string }>(`/lectures/${selected.LECTURE_ID}/qr`, "POST", { ttlMinutes: 15 }).then(setQr).catch((e) => setError(e.message))}>QR 발급</button>
+        </PermissionGuard>
+      </ActionToolbar>}
+      {qr && <section className="qr-result"><img src={qr.qrDataUrl} alt="강연 출석 QR" /><a href={qr.checkInUrl} target="_blank" rel="noreferrer">공개 출석 링크 열기</a><button onClick={() => void mutate(`/lectures/${selected?.LECTURE_ID}/qr/${qr.tokenId}`, "PATCH", { active: false }).then(() => { setQr(null); toast("QR을 비활성화했습니다."); }).catch((e) => setError(e.message))}>QR 비활성화</button></section>}
+      {selected && pageId === "attendance" && <ActionToolbar><PermissionGuard anyOf={["LECTURE_ATTENDANCE_CONFIRM"]}><button onClick={() => run(`/lectures/${selected.LECTURE_ID}/confirm-attendance`, {}, "출석을 일괄 확정했습니다.")}>출석 일괄 확정</button></PermissionGuard><PermissionGuard anyOf={["MILEAGE_PROCESS"]}><button onClick={() => run(`/lectures/${selected.LECTURE_ID}/create-mileage`, {}, "확정 출석자의 마일리지를 처리했습니다.")}>마일리지 생성</button></PermissionGuard></ActionToolbar>}
+      {selected && pageId === "surveys" && <ActionToolbar>
+        <PermissionGuard anyOf={["SATISFACTION_MANAGE"]}>
+          {selected.SURVEY_STATUS === "DRAFT" && <><button onClick={() => edit("문항 추가", `/surveys/${selected.SURVEY_ID}/questions`, "POST", [
+            { name: "questionOrder", label: "문항 순서", type: "number", min: 1 }, { name: "questionText", label: "문항", multiline: true, maxLength: 500 },
+            { name: "questionType", label: "유형", options: [{ value: "SCORE", label: "점수형" }, { value: "TEXT", label: "주관식" }] }, { name: "isRequired", label: "필수 여부", options: [{ value: "true", label: "필수" }, { value: "false", label: "선택" }] },
+          ])}>문항 추가</button><button onClick={() => edit("조사 공개", `/surveys/${selected.SURVEY_ID}/status`, "POST", [{ name: "status", label: "상태", value: "OPEN", options: [{ value: "OPEN", label: "공개" }] }, reason])}>공개</button></>}
+          {selected.SURVEY_STATUS === "OPEN" && <button onClick={() => edit("조사 종료", `/surveys/${selected.SURVEY_ID}/status`, "POST", [{ name: "status", label: "상태", value: "CLOSED", options: [{ value: "CLOSED", label: "종료" }] }, reason])}>종료</button>}
+          <button onClick={() => edit("조사 복사", `/surveys/${selected.SURVEY_ID}/copy`, "POST", [{ name: "name", label: "사본 조사명", value: `${show(selected.SURVEY_NAME)} 사본`, maxLength: 150 }])}>복사</button>
+        </PermissionGuard>
+        <PermissionGuard anyOf={["SATISFACTION_RESULT_READ", "SATISFACTION_MANAGE"]}><button onClick={() => void request<{ results: Row[] }>(`/surveys/${selected.SURVEY_ID}/results`).then((r) => setSurveyResult(r.results)).catch((e) => setError(e.message))}>결과 조회</button></PermissionGuard>
+        <PermissionGuard anyOf={["SATISFACTION_RESULT_READ", "SATISFACTION_MANAGE"]}><a className="button-link" href={`/api/surveys/${selected.SURVEY_ID}/results?format=csv`}>결과 CSV</a></PermissionGuard>
+        {selected.SURVEY_STATUS === "OPEN" && user.role === "STUDENT" && user.permissions.includes("SATISFACTION_RESPOND") && !responseId && <button onClick={() => void mutate<{ responseId: number }>(`/surveys/${selected.SURVEY_ID}/responses`, "POST").then((r) => setResponseId(r.responseId)).catch((e) => setError(e.message))}>응답 시작</button>}
+      </ActionToolbar>}
+      {detailBusy ? <LoadingState /> : detailRows.length > 0 && <DataTable<Row> rows={detailRows} rowKey={(r) => String(r.REGISTRATION_ID ?? r.ATTENDANCE_ID ?? r.QUESTION_ID)} columns={[
+        ...(pageId === "lectures" ? ["PARTICIPANT_NAME", "PARTICIPANT_TYPE", "STATUS", "CHECKED_AT", "CONFIRMATION_STATUS"] : pageId === "attendance" ? ["PARTICIPANT_NAME", "PARTICIPANT_TYPE", "CHECKED_AT", "CONFIRMATION_STATUS", "IS_UNREGISTERED"] : ["QUESTION_ORDER", "QUESTION_TEXT", "QUESTION_TYPE", "IS_REQUIRED"]).map((key) => ({ key, header: labels[key] || key, render: (r: Row) => show(r[key]) })),
+        ...(pageId === "attendance" && user.permissions.includes("LECTURE_ATTENDANCE_CONFIRM") ? [{ key: "review", header: "검토", render: (r: Row) => r.CONFIRMATION_STATUS === "PENDING" ? <><button onClick={() => edit("출석 승인", `/lectures/${selected?.LECTURE_ID}/attendance/${r.ATTENDANCE_ID}/review`, "POST", [{ name: "action", label: "처리", value: "CONFIRMED", options: [{ value: "CONFIRMED", label: "승인" }] }, reason])}>승인</button><button onClick={() => edit("출석 반려", `/lectures/${selected?.LECTURE_ID}/attendance/${r.ATTENDANCE_ID}/review`, "POST", [{ name: "action", label: "처리", value: "REJECTED", options: [{ value: "REJECTED", label: "반려" }] }, reason])}>반려</button></> : "—" }] : []),
+        ...(pageId === "surveys" && responseId ? [{ key: "answer", header: "응답", render: (r: Row) => <button onClick={() => edit("문항 답변", `/survey-responses/${responseId}/answers`, "POST", r.QUESTION_TYPE === "SCORE" ? [{ name: "score", label: "점수 (1~5)", type: "number", min: 1, max: 5 }] : [{ name: "answerText", label: "답변", multiline: true, maxLength: 2000 }], { questionId: r.QUESTION_ID })}>답변</button> }] : []),
+      ]} />}
+      {pageId === "lectures" && selected && <a className="button-link" href={`/api/lectures/${selected.LECTURE_ID}/registrations?format=csv`}>참가자 CSV 다운로드</a>}
+      {pageId === "surveys" && responseId && <ActionToolbar><button onClick={() => void mutate(`/survey-responses/${responseId}/complete`, "POST").then(() => { setResponseId(null); setSelected(null); reload("만족도 응답을 제출했습니다."); }).catch((e) => setError(e.message))}>응답 제출</button></ActionToolbar>}
+      {surveyResult.length > 0 && <><h3>집계 결과</h3><DataTable<Row> rows={surveyResult} rowKey={(r) => String(r.QUESTION_ID)} columns={["QUESTION_ORDER", "QUESTION_TEXT", "QUESTION_TYPE", "AVERAGE_SCORE", "RESPONSE_COUNT"].map((key) => ({ key, header: labels[key] || key, render: (r) => show(r[key]) }))} /></>}
+    </Drawer>
+    {form && <EditForm spec={form} onClose={() => setForm(null)} onSaved={() => { setForm(null); reload("저장되었습니다."); }} />}
+  </>;
+}
+
+export function PublicLecturePage({ lectureId, mode }: { lectureId: number; mode: "register" | "check-in" }) {
+  const [lecture, setLecture] = useState<Row | null>(null), [error, setError] = useState(""), [done, setDone] = useState(false), [busy, setBusy] = useState(false);
+  useEffect(() => { void request<{ lecture: Row }>(`/public/lectures/${lectureId}`).then((r) => setLecture(r.lecture)).catch((e) => setError(e.message)); }, [lectureId]);
+  async function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault(); setBusy(true); setError(""); const form = new FormData(e.currentTarget);
+    try {
+      const common = { participantName: form.get("name"), contactInfo: form.get("contact") };
+      if (mode === "register") await mutate(`/lectures/${lectureId}/registrations`, "POST", { ...common, participantType: "GUEST" });
+      else await mutate(`/lectures/${lectureId}/check-in`, "POST", { ...common, token: new URLSearchParams(location.search).get("token") });
+      setDone(true);
+    } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
+  }
+  return <main className="public-page"><PageHeader title={mode === "register" ? "강연 참가 신청" : "강연 QR 출석"} description={lecture ? `${show(lecture.TITLE)} · ${show(lecture.LECTURE_START_AT)} · ${show(lecture.LOCATION)}` : undefined} />
+    {error && <ErrorState message={error} />}{done ? <p className="state">처리가 완료되었습니다.</p> : <form className="form-stack" onSubmit={submit}><label>이름<input name="name" required maxLength={100} /></label><label>연락처<input name="contact" required maxLength={200} /></label><button disabled={busy}>{busy ? "처리 중" : mode === "register" ? "참가 신청" : "출석 확인"}</button></form>}
+  </main>;
+}

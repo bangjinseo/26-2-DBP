@@ -67,4 +67,3 @@ END;
 SELECT COUNT(*) AS persisted_test_income
 FROM income
 WHERE income_description='rollback-only cashflow test';
-
