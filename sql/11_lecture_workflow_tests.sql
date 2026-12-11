@@ -41,10 +41,10 @@ BEGIN
  lecture_workflow.check_in(NULL,v_lecture,RPAD('A',64,'A'),NULL,NULL,'현장 일반 참가자','walkin@example.invalid',v_attendance);
  lecture_workflow.check_in(102,v_lecture,RPAD('A',64,'A'),NULL,2,NULL,NULL,v_attendance);
  SELECT COUNT(*) INTO v_rows FROM lecture_attendance WHERE lecture_id=v_lecture AND student_id IS NULL
-  AND confirmation_status='PENDING';
+  AND is_unregistered='N' AND confirmation_status='PENDING';
  eq('registered guest check-in awaits confirmation',v_rows,1);
  SELECT COUNT(*) INTO v_rows FROM lecture_attendance WHERE lecture_id=v_lecture AND student_id=1
-  AND confirmation_status='PENDING';
+  AND is_unregistered='N' AND confirmation_status='PENDING';
  eq('registered student check-in awaits confirmation',v_rows,1);
  SELECT COUNT(*) INTO v_rows FROM lecture_attendance WHERE lecture_id=v_lecture AND is_unregistered='Y'
   AND confirmation_status='PENDING';
@@ -99,7 +99,7 @@ BEGIN
  eq('reviewed unregistered student can earn mileage',v_rows,1);
  SELECT COUNT(*) INTO v_rows FROM change_log WHERE target_type='MILEAGE' AND target_id IN
   (SELECT application_id FROM mileage_application WHERE lecture_id=v_lecture) AND action_type='APPROVED';
- eq('existing mileage workflow logs approval',v_rows,1);
+ eq('existing mileage workflow logs approval',v_rows,2);
  SELECT application_id INTO v_app FROM mileage_application WHERE lecture_id=v_lecture AND student_id=1;
  pbl_workflow.process_mileage(2,v_app,'REVOKED','test mileage recall');
  SELECT COUNT(*) INTO v_rows FROM mileage_application WHERE application_id=v_app AND status='REVOKED';

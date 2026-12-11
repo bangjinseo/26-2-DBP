@@ -61,7 +61,6 @@ CREATE TABLE lecture_attendance (
  CONSTRAINT fk_lecture_attendance_registration FOREIGN KEY(lecture_id,registration_id)
    REFERENCES lecture_registration(lecture_id,registration_id),
  CONSTRAINT uq_lecture_attendance_registration UNIQUE(lecture_id,registration_id),
- CONSTRAINT uq_lecture_attendance_student UNIQUE(lecture_id,student_id),
  CONSTRAINT ck_lecture_attendance_confirmation CHECK(
    (confirmation_status='PENDING' AND confirmed_by IS NULL AND confirmed_at IS NULL) OR
    (confirmation_status IN ('CONFIRMED','REJECTED') AND confirmed_by IS NOT NULL AND confirmed_at IS NOT NULL))
@@ -86,6 +85,11 @@ CREATE INDEX ix_survey_lecture ON satisfaction_survey(lecture_id,survey_status);
 CREATE INDEX ix_lecture_event_start ON lecture_event(lecture_start_at,status);
 CREATE INDEX ix_lecture_registration_lecture ON lecture_registration(lecture_id,status,participant_type);
 CREATE INDEX ix_lecture_attendance_status ON lecture_attendance(lecture_id,confirmation_status);
+-- Oracle's composite UNIQUE constraint treats (lecture_id,NULL) as a duplicate;
+-- only student attendance needs this extra cross-registration uniqueness rule.
+CREATE UNIQUE INDEX uq_lecture_attendance_student ON lecture_attendance(
+ CASE WHEN student_id IS NOT NULL THEN lecture_id END,
+ CASE WHEN student_id IS NOT NULL THEN student_id END);
 CREATE INDEX ix_lecture_qr_active ON lecture_qr_token(lecture_id,is_active,expires_at);
 
 -- 기존 마일리지 이력은 유지하고 강연 발생 건을 출처로 구분한다.
