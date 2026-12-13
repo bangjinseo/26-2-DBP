@@ -49,6 +49,8 @@ BEGIN
  SELECT COUNT(*) INTO v_rows FROM lecture_attendance WHERE lecture_id=v_lecture AND is_unregistered='Y'
   AND confirmation_status='PENDING';
  eq('unregistered student and guest remain pending for review',v_rows,2);
+ SELECT registration_count INTO v_rows FROM v_lecture_admin WHERE lecture_id=v_lecture;
+ eq('unregistered onsite arrivals are not counted as applications',v_rows,2);
 
  lecture_workflow.issue_qr(2,v_lecture,RPAD('B',64,'B'),LOCALTIMESTAMP+INTERVAL '30' MINUTE,v_qr);
  UPDATE lecture_qr_token SET issued_at=LOCALTIMESTAMP-INTERVAL '2' HOUR,

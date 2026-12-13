@@ -32,6 +32,7 @@ END;
 -- 10번이 이미 적용된 운영 스키마에는 run_demo.sql 대신 14번만 별도로 적용한다.
 @@10_budget_operations.sql
 @@10_lecture_workflow.sql
+@@13_lecture_attendance_correction.sql
 @@12_portal_operations_permissions.sql
 DECLARE v NUMBER;
 BEGIN
@@ -47,4 +48,5 @@ SET DEFINE ON
 @@09_budget_cashflow_tests.sql
 @@11_budget_operations_tests.sql
 @@11_lecture_workflow_tests.sql
+@@13_lecture_attendance_correction_tests.sql
 PROMPT DEMO COMPLETED
