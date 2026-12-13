@@ -1,0 +1,14 @@
+.budget-dialog:focus{outline:none}
+.tx-meta{margin:0 0 14px;color:#485e78}
+.tx-grid{margin:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));gap:14px 16px;background:#f5f7fa;padding:15px;border-block:1px solid #dae1eb}
+.tx-grid dt{color:#475b73;font-size:13px}
+.tx-grid dd{margin:6px 0 0;font-size:15px;font-weight:600;font-variant-numeric:tabular-nums}
+.tx-grid.cash{background:white;border-top:0}
+.tx-head,.tx-events li,.tx-tools{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.tx-head h3{margin-right:auto}
+.tx-events{padding:0}
+.tx-events li{padding-block:12px;border-block-start:1px solid #dae1eb;gap:18px}
+.tx-wait{color:#904600;font-weight:600}
+.budget-dialog .form-stack{max-width:680px;margin:18px auto}
+.budget-dialog :is(input,textarea,select,label){max-width:100%;min-width:0}
+.budget-dialog [role=status]{color:#164577;font-weight:600}
