@@ -116,17 +116,21 @@ test("예산 범위, 검색 합계, 설명, 선택", async ({ page }) => {
   await expect(all).toContainText("40,000,000원");
   for (const text of [
     "0%",
-    "정상",
     "80%",
     "한도 임박",
     "100%",
-    "예산 전액 사용",
     "110%",
-    "예산 초과",
+    "한도 초과",
     "배정 예산 없음",
     "사용 가능",
   ])
     await expect(page.locator("tbody")).toContainText(text);
+  await expect(page.locator("tbody")).not.toContainText("정상");
+  await expect(page.locator("tbody .budget-warning")).toHaveText([
+    "한도 임박",
+    "한도 임박",
+    "한도 초과",
+  ]);
   await expect(page.locator("tbody")).not.toContainText("OPEN");
   const help = all.getByRole("button", { name: "예산 집행률 설명" });
   await help.hover();

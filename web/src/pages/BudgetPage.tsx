@@ -1,4 +1,4 @@
-import { BudgetSummary, Decision, Usage, itemTotals, rate } from "../components/BudgetSummary";
+import { BudgetSummary, Usage, itemTotals } from "../components/BudgetSummary";
 import { won, dateText, labelFor, HelpTooltip } from "../components/Guidance";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import {
@@ -117,7 +117,7 @@ export function BudgetPage({ user }: { user: User }) {
     key,header,help:["배정 예산","승인 지출","남은 예산"].includes(header)?"":header,align:"right",render:r=>r[key]==null?<span className="muted">집계 데이터 없음</span>:won(r[key])
   });
   const totals = [moneyColumn("CURRENT_AMOUNT","배정 예산"),moneyColumn("APPROVED_EXPENSE","승인 지출"),moneyColumn("BUDGET_BALANCE","남은 예산")];
-  const usage:Column<Row> = {key:"usage",header:"집행률 · 상태",help:"사용 상태",minWidth:119,maxWidth:144,align:"center",render:r=><Usage row={r}/>};
+  const usage:Column<Row> = {key:"usage",header:"집행률",help:"사용 상태",minWidth:119,maxWidth:144,align:"center",render:r=><Usage row={r}/>};
   const planningColumns: Column<Row>[] = [
     {key:"name",header:"예산명 · 코드",minWidth:125,render:r=><>{value(r,"BUDGET_NAME")}<small>{value(r,"BUDGET_CODE")}</small></>},
     {key:"project",header:"사업 · 담당 부서",minWidth:116,render:r=><>{value(r,"PROJECT_NAME")}<small>{value(r,"DEPARTMENT_NAME")}</small></>},
@@ -173,8 +173,7 @@ export function BudgetPage({ user }: { user: User }) {
         <dt>총 수입</dt><dd>{won(cash.TOTAL_INCOME)}</dd>
         <dt>실제 지급</dt><dd>{won(cash.ACTUAL_PAID)}</dd>
         <dt>실제 자금 잔액</dt><dd>{won(cash.ACTUAL_CASH_BALANCE)}</dd>
-        <dt>집행률</dt><dd>{cash.CURRENT_AMOUNT===0?"배정 예산 없음":rate(cash.EXECUTION_RATE)}</dd>
-        <dt>사용 상태</dt><dd><Decision status={cash.DECISION_STATUS} /></dd>
+        <dt>집행률</dt><dd><Usage row={cash} /></dd>
       </dl>
       <form className="transaction-search" onSubmit={searchTransactions}>
         <label>거래 유형<select value={txType} onChange={(e) => setTxType(e.target.value)}><option value="ALL">전체</option><option value="INCOME">수입</option><option value="EXPENSE">지출</option></select></label>
@@ -272,8 +271,7 @@ export function BudgetPage({ user }: { user: User }) {
         { key: "amount", header: "예상 지출", render: (r) => won(r.EXPECTED_AMOUNT) },
         { key: "balance", header: "지출 후 잔액", render: (r) => won(r.AFTER_BALANCE) },
         { key: "limit", header: "지출 후 한도", render: (r) => won(r.AFTER_AVAILABLE_LIMIT) },
-        { key: "rate", header: "예상 집행률", render: (r) => r.CURRENT_AMOUNT===0?"배정 예산 없음":rate(r.AFTER_RATE) },
-        { key: "decision", header: "사용 상태", help:"예상 사용 상태", render: (r) => <Decision simulation status={r.DECISION_STATUS} /> },
+        { key: "rate", header: "예상 집행률", help:"예상 사용 상태", align:"center", render: (r) => <Usage row={{...r, EXECUTION_RATE:r.AFTER_RATE}} /> },
         { key: "status", header: "처리 상태", render: (r) => value(r, "CONFIRM_STATUS") },
         { key: "confirm", header: "확정", minWidth:109, render: (r) => !submit?"—":Number(r.CAN_CONFIRM)!==1?<span className="muted">한도 확인 필요</span>:<button disabled={Number(r.CAN_CONFIRM) !== 1 || r.CONFIRM_STATUS === "등록 완료" || !submit} onClick={() => {
           setConfirmingSimulationId(r.ID);

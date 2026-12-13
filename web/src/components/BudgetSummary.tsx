@@ -5,40 +5,22 @@ export function rate(value: Row[string]) {
     ? "계산 불가"
     : Number(value).toLocaleString("ko-KR", { maximumFractionDigits: 2 }) + "%";
 }
-export function Decision({
-  status,
-  full = false,
-  simulation = false,
-}: {
-  status: Row[string];
-  full?: boolean;
-  simulation?: boolean;
-}) {
-  if (status === "OVER_LIMIT")
-    return (
-      <span className="budget-warning is-over">
-        {simulation ? "한도 초과" : "예산 초과"}
-      </span>
-    );
-  if (status === "NEAR_LIMIT")
-    return (
-      <span className="budget-warning is-near">
-        {full ? "예산 전액 사용" : "한도 임박"}
-      </span>
-    );
-  return <span>{status === "NORMAL" ? "정상" : "계산 불가"}</span>;
-}
 export function Usage({ row }: { row: Row }) {
   if (row.CURRENT_AMOUNT === 0)
     return <span className="muted">배정 예산 없음</span>;
+  const over = row.DECISION_STATUS === "OVER_LIMIT";
+  const near = row.DECISION_STATUS === "NEAR_LIMIT";
   return (
     <>
       <strong>{rate(row.EXECUTION_RATE)}</strong>
-      <br />
-      <Decision
-        status={row.DECISION_STATUS}
-        full={row.CURRENT_AMOUNT === row.APPROVED_EXPENSE}
-      />
+      {(over || near) && (
+        <>
+          <br />
+          <span className={over ? "budget-warning is-over" : "budget-warning is-near"}>
+            {over ? "한도 초과" : "한도 임박"}
+          </span>
+        </>
+      )}
     </>
   );
 }
