@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import {
+  TableScope,
   AppLayout,
   Sidebar,
   UserContext,
@@ -164,6 +165,7 @@ export function App() {
     : available[0]?.id;
   return (
     <UserContext.Provider value={user}>
+      <TableScope.Provider value={current ?? "portal"}>
       <AppLayout
         sidebar={
           <Sidebar groups={groups} active={current} onSelect={setPage} />
@@ -238,6 +240,7 @@ export function App() {
           로그아웃하시겠습니까?
         </ConfirmDialog>
       </AppLayout>
+          </TableScope.Provider>
     </UserContext.Provider>
   );
 }

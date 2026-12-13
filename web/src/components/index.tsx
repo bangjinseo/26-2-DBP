@@ -1,3 +1,4 @@
+import { alignment, useColumnLayout, type Sizing } from "./columnLayout";
 import {
   createContext,
   Fragment,
@@ -206,9 +207,8 @@ export function SearchPanel({
 export function ActionToolbar({ children }: { children: ReactNode }) {
   return <div className="action-toolbar">{children}</div>;
 }
-export type Column<T> = {
-  key: string;
-  header: string;
+export const TableScope = createContext("portal");
+export type Column<T> = Sizing & {
   render: (row: T) => ReactNode;
 };
 export function DataTable<T>({
@@ -231,6 +231,7 @@ export function DataTable<T>({
   renderExpandedRow?: (row: T) => ReactNode;
 }) {
   const selectable = selectedKeys !== undefined && onSelectionChange;
+  const layout=useColumnLayout(columns,!!selectable,useContext(TableScope),rows);
   const keys = rows.map(rowKey);
   const allSelected = keys.length > 0 && keys.every((key) => selectedKeys?.has(key));
   function toggle(key: string | number, checked: boolean) {
@@ -240,13 +241,19 @@ export function DataTable<T>({
     onSelectionChange(next);
   }
   return rows.length ? (
-    <div className="table-scroll">
-      <table>
+    <div className="table-scroll" ref={layout.ref}>
+      {!layout.stacked && layout.custom && <button type="button" className="reset-widths" onClick={layout.reset}>열 너비 초기화</button>}
+      {layout.guide!==null && <span aria-hidden="true" className="column-guide" style={{left:layout.guide}}/>}
+      <table className={layout.stacked?"stacked":undefined}>
         <caption className="sr-only">{caption}</caption>
+        {!layout.stacked && <colgroup>
+          {selectable && <col style={{width:40}}/>}
+          {columns.map((c,i)=><col key={c.key} style={{width:layout.widths[i]}}/>)}
+        </colgroup>}
         <thead>
           <tr>
             {selectable && (
-              <th scope="col">
+              <th className="selection" scope="col"><span>전체 선택</span>
                 <input
                   type="checkbox"
                   aria-label="현재 목록 전체 선택"
@@ -259,9 +266,9 @@ export function DataTable<T>({
                 />
               </th>
             )}
-            {columns.map((c) => (
-              <th scope="col" key={c.key}>
-                {c.header}
+            {columns.map((c,i) => (
+              <th scope="col" key={c.key} data-align={alignment(c)}>
+                {c.header}{layout.handle(i)}
               </th>
             ))}
           </tr>
@@ -270,9 +277,9 @@ export function DataTable<T>({
           {rows.map((r) => {
             const key = rowKey(r);
             return <Fragment key={key}>
-            <tr>
+            <tr className={selectedKeys?.has(key)?"selected":undefined}>
               {selectable && (
-                <td>
+                <td className="selection" data-label="선택">
                   <input
                     type="checkbox"
                     aria-label={`${key} 선택`}
@@ -282,7 +289,7 @@ export function DataTable<T>({
                 </td>
               )}
               {columns.map((c) => (
-                <td key={c.key}>{c.render(r)}</td>
+                <td key={c.key} data-label={c.header} data-align={alignment(c)}><div className="cell-content">{c.render(r)}</div></td>
               ))}
             </tr>
             {expandedKey === key && renderExpandedRow && (
