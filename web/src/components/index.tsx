@@ -320,13 +320,15 @@ export function Tabs({
   items,
   active,
   onChange,
+  variant = "underline",
 }: {
   items: { id: string; label: string }[];
   active: string;
   onChange: (id: string) => void;
+  variant?: "underline" | "text";
 }) {
   return (
-    <div className="tabs" role="tablist">
+    <div className={variant === "text" ? "tabs tabs-text" : "tabs"} role="tablist">
       {items.map((t, i) => (
         <button
           role="tab"
