@@ -38,6 +38,20 @@ SMTP_FROM
 
 reverse proxy는 요청의 원래 `Origin`을 유지해야 한다. API와 웹을 서로 다른 Origin으로 공개하거나 Secure 쿠키를 해제하지 않는다. 다중 API 인스턴스를 운영할 경우 현재 메모리 기반 rate-limit 저장소를 공유 저장소로 교체한 뒤 확장한다.
 
+## 예산 시뮬레이션 예약 한도 적용
+
+예산 운영 구조와 `BUDGET_CASHFLOW_WORKFLOW` 스펙이 이미 설치된 스키마에서는 별도 배포 세션으로 [14번 마이그레이션](../sql/14_budget_simulation_reservation_migration.sql)을 실행한다.
+
+```sql
+@sql/14_budget_simulation_reservation_migration.sql
+SELECT name, type, line, position, text FROM user_errors ORDER BY name, type, sequence;
+SELECT object_name, object_type FROM user_objects WHERE status = 'INVALID';
+```
+
+14번은 기존 스펙을 확인하고 패키지 본문만 교체한다. 본문 컴파일 오류가 있으면 오류를 표시하고 실행을 중단한다. 두 조회 결과가 모두 0건인지 확인한 뒤 배포를 계속한다. Oracle DDL은 암묵적으로 커밋되므로 적용 전에 현재 패키지 본문을 보관하고 배포 세션의 미완료 트랜잭션을 정리한다.
+
+빈 실습 스키마에서는 `sql/run_demo.sql`이 10번을 통해 같은 본문을 설치한다. 테이블 변경과 실습 데이터가 포함된 초기화 및 테스트 스크립트는 전용 검증 스키마에서 사용한다.
+
 ## 확인 목록
 
 - 브라우저 주소와 `APP_ORIGIN`이 정확히 일치함

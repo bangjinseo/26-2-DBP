@@ -33,8 +33,8 @@
 ## DB 마이그레이션
 
 1. 전용 Oracle 실습 스키마를 준비한다. 기존 팀 DB가 있다면 객체와 백업 상태를 먼저 확인한다. 기존 자료를 다시 생성하거나 삭제하지 않는다.
-2. **빈 스키마에서만** 기존 `sql/run_demo.sql`을 SQL Developer F5로 실행해 공통 구조·패키지·시드를 만든다. 기존 구축 스키마에서는 생략한다.
-3. 같은 스키마에서 **추가** `sql/10_portal_auth_migration.sql`을 한 번 실행한다. 이후 기존 시드를 다시 실행하지 않는다.
+2. **빈 스키마에서만** `sql/run_demo.sql`을 SQL Developer F5로 실행해 인증 구조를 포함한 공통 구조·패키지·시드를 만든다.
+3. 기존 구축 스키마에는 아직 적용하지 않은 마이그레이션만 적용한다. 예산 운영 구조가 이미 설치됐으면 [운영 배포 안내](docs/production-deployment.md#예산-시뮬레이션-예약-한도-적용)에 따라 14번만 실행한다.
 4. `npm run check:db --prefix api`로 필요한 테이블·컬럼과 패키지/트리거 VALID 상태, 컴파일 오류 여부를 읽기 전용으로 확인한다.
 
 추가 계정 컬럼: email, account_status, last_login_at, failed_login_count, locked_until, password_changed_at. 상태는 PENDING/ACTIVE/REJECTED/SUSPENDED이며 기존 is_active를 트리거로 동기화한다. 기존 활성 계정은 ACTIVE로 이관하지만 **가상 해시는 사용할 수 없고 운영자 설정이 필요**하다. 교수 역할은 기존 role_id/user_type 복합 FK를 유지해 추가한다. USER_MANAGE는 MASTER에만 부여하고 교수에게 학생·TOPCIT 권한을 임의 부여하지 않는다.
