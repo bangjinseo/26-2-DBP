@@ -132,7 +132,7 @@ export function ProgramManagementPage({ user }: { user: User }) {
   return <>
     <PageHeader title="프로그램 관리" description="사업단에서 운영하는 프로그램을 조회하고 관리합니다." />
     <Tabs items={[{ id: "ALL", label: "전체" }, ...orderedCategories.map((c) => ({ id: c.CATEGORY_CODE, label: c.CATEGORY_NAME }))]} active={category} onChange={(next) => { setCategory(next); setPage(1); setSection("programs"); }} />
-    {isEducation && <Tabs items={[{ id: "lectures", label: "강연 목록" }, ...(user.permissions.includes("LECTURE_REQUEST_REVIEW") ? [{ id: "requests", label: "강연 개설 신청 관리" }] : [])]} active={activeSection} onChange={setSection} />}
+    {isEducation && <Tabs items={[{ id: "lectures", label: "강연 목록" }, ...(user.permissions.includes("LECTURE_REQUEST_REVIEW") ? [{ id: "requests", label: "강연 개설 신청 관리" }] : [])]} active={activeSection} onChange={setSection} variant="text" />}
     {isEducation && activeSection === "lectures" ? <EngagementPage pageId="lectures" user={user} /> : isEducation && activeSection === "requests" ? <RequestList review /> : <>
       <SearchPanel onSearch={search} active={!!query} onClear={clear}>
         <label>프로그램명 검색<input type="search" value={q} maxLength={100} onChange={(e) => setQ(e.target.value)} /></label>
