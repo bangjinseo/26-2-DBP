@@ -294,3 +294,12 @@ test("integrated budget and lecture workspaces use the common portal shell", asy
   await expect(page.getByRole("cell", { name: "Oracle 실무 특강" })).toBeVisible();
   await expect(page.locator("iframe")).toHaveCount(0);
 });
+test("mobile budget table and inline detail stay inside the viewport", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mock(page, master);
+  await page.goto("/");
+  await page.getByRole("button", { name: "예산 수립 및 집행", exact: true }).click();
+  await page.getByRole("button", { name: "상세 보기" }).click();
+  await expect(page.getByRole("region", { name: "강연 운영 예산 거래 상세" })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});

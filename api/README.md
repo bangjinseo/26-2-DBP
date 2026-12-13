@@ -12,33 +12,29 @@ npm install
 환경변수를 적용한 뒤 실행함.
 
 ```bash
-DB_USER=계정 \
-DB_PASSWORD=비밀번호 \
-DB_CONNECT_STRING=localhost:1521/FREEPDB1 \
-CORS_ORIGIN=http://127.0.0.1:43127 \
-AUTH_SESSION_SECRET=32바이트이상의랜덤문자열 \
-PUBLIC_APP_BASE=http://127.0.0.1:43127 \
-PUBLIC_API_BASE=http://127.0.0.1:8787 \
+cp .env.example .env
+# .env에 DB_USER, DB_PASSWORD, DB_CONNECT_STRING과 운영 HTTPS 주소를 입력
 npm start
 ```
 
-비밀번호와 세션 비밀키는 Git에 저장하지 않음. 휴대전화에서 QR을 스캔하려면 HTTPS로 공개한 앱/API 주소를 `PUBLIC_APP_BASE`, `PUBLIC_API_BASE`, `CORS_ORIGIN`에 설정함.
+API는 `127.0.0.1:8788`에만 바인드함. 운영에서는 HTTPS 웹 서버가 정적 파일과 `/api` reverse proxy를 같은 Origin으로 제공해야 함. `APP_ORIGIN`은 브라우저 주소와 정확히 같아야 하고, `PUBLIC_APP_BASE`에는 휴대전화에서 접근 가능한 HTTPS 웹 주소를 설정함. `.env`, 비밀번호와 DB 접속정보는 Git에 저장하지 않음. 자세한 절차는 `docs/production-deployment.md`를 참고함.
 
 ## 인증 연동 계약
 
-- 로그인 서버가 `{"userId":1,"exp":만료시각}` JSON을 Base64 URL로 인코딩함.
-- 인코딩된 payload를 `AUTH_SESSION_SECRET`으로 HMAC-SHA256 서명함.
-- 클라이언트는 `Authorization: Bearer payload.signature`를 전달함.
-- API는 서명을 검증하고 세션의 `userId`를 업무 패키지 처리자로 사용함.
-- 요청 본문의 처리자 ID는 신뢰하지 않음.
-- 로컬 개발에서만 `DEV_ACTOR_USER_ID` 또는 `x-actor-id`를 사용할 수 있으며 production에서는 무시됨.
+- 로그인 성공 시 서버가 난수 세션 토큰을 생성하고 해시만 Oracle `AUTH_SESSION`에 저장함.
+- 브라우저는 `__Host-portal`, `__Host-portal-refresh` HttpOnly·Secure·SameSite=Strict 쿠키를 사용함.
+- 요청 본문·헤더의 `actor`, `userId`, `x-actor-id`는 처리자 식별에 사용하지 않음.
+- 업무 처리자는 검증된 세션의 `req.user.userId`만 사용함.
+- 변경 요청은 정확한 `APP_ORIGIN`의 Origin 헤더와 JSON 객체가 필요함.
 - 권한은 각 Oracle 업무 패키지에서 다시 검사함.
 
 ## 예산
 
 ```text
-GET    /health
-GET    /api/budget/meta
+GET    /api/health
+GET    /api/budgets/meta
+GET    /api/budgets/summary
+GET    /api/budgets/items
 GET    /api/budgets
 POST   /api/budgets
 PATCH  /api/budgets/:id
@@ -58,11 +54,10 @@ POST   /api/incomes/:id/receive
 POST   /api/budget-simulations/confirm
 ```
 
-기존 프로토타입 호환 조회 URL도 유지함.
+거래 조회 필터는 조합할 수 있으며 응답에 현재 조건의 수입·지출·차액·건수를 포함함.
 
 ```text
-GET /api/budget/items?projectId=1
-GET /api/budget/items/:projectBudgetId/transactions?type=ALL&status=ALL&from=2026-11-01&to=2026-11-30&q=강사
+GET /api/budgets/:id/transactions?type=ALL&approvalStatus=APPROVED&paymentStatus=PAID&from=2026-11-01&to=2026-11-30&q=강사
 ```
 
 예산·지출·수입 변경과 `CHANGE_LOG`는 동일 연결과 트랜잭션으로 처리함. 패키지 내부에서는 COMMIT하지 않으며 API가 성공 시 COMMIT, 오류 시 ROLLBACK함.
