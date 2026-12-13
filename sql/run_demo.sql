@@ -33,6 +33,9 @@ END;
 @@10_budget_operations.sql
 @@10_lecture_workflow.sql
 @@13_lecture_attendance_correction.sql
+@@14_professor_reporting.sql
+@@15_lecture_request.sql
+@@16_program_management.sql
 @@12_portal_operations_permissions.sql
 DECLARE v NUMBER;
 BEGIN

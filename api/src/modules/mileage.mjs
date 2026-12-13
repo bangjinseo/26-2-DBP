@@ -8,17 +8,21 @@ export function mileageRouter(db) {
   const r = Router();
   r.use(["/mileage", "/mileage-applications", "/lectures"], authenticated(db));
 
-  r.get("/mileage", permit("MILEAGE_READ", "MILEAGE_PROCESS"), async (req, res) => res.json(await db.transaction(async (c) => pageResult(await rows(c,
+  r.get("/mileage", permit("MILEAGE_READ", "MILEAGE_PROCESS"), async (req, res) => {
+    const program = req.query.programId ? id(req.query.programId) : null;
+    res.json(await db.transaction(async (c) => pageResult(await rows(c,
     `SELECT m.application_id,m.student_id,s.student_no,s.student_name,m.lecture_id,e.title lecture_title,
             m.applied_mileage,m.applied_at,m.status,c.earned_mileage,c.earned_at,c.status accrual_status
        FROM mileage_application m JOIN student s ON s.student_id=m.student_id
        LEFT JOIN lecture_event e ON e.lecture_id=m.lecture_id
        LEFT JOIN mileage_accrual c ON c.application_id=m.application_id
       WHERE (:status IS NULL OR m.status=:status)
+        AND (:program IS NULL OR EXISTS(SELECT 1 FROM program p WHERE p.program_id=e.program_id AND (p.program_id=:program OR p.parent_program_id=:program)))
       ORDER BY m.applied_at DESC,m.application_id DESC
       OFFSET :offset ROWS FETCH NEXT :limit ROWS ONLY`,
-    { status: req.query.status || null, ...paging(req.query) },
-  )))));
+    { status: req.query.status || null, program, ...paging(req.query) },
+  ))));
+  });
 
   r.post("/lectures/:id/create-mileage", permit("MILEAGE_PROCESS"), async (req, res) => {
     await db.transaction((c) => c.execute("BEGIN lecture_workflow.create_mileage(:actor,:lecture,:student); END;", {

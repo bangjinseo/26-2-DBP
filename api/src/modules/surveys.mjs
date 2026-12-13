@@ -21,12 +21,14 @@ export function surveysRouter(db) {
 
   r.get("/surveys", permit("SATISFACTION_RESPOND", "SATISFACTION_MANAGE", "SATISFACTION_RESULT_READ"), async (req, res) => {
     const q = optionalText(req.query.q, 100);
+    const program = req.query.programId ? id(req.query.programId) : null;
     res.json(await db.transaction(async (c) => pageResult(await rows(c,
       `SELECT s.survey_id,s.program_id,s.lecture_id,s.survey_name,s.start_date,s.end_date,s.survey_status,
               s.created_by,p.detail_program_name program_name,COUNT(DISTINCT r.response_id) response_count
          FROM satisfaction_survey s JOIN program p ON p.program_id=s.program_id
          LEFT JOIN survey_response r ON r.survey_id=s.survey_id AND r.response_status='COMPLETED'
         WHERE (:status IS NULL OR s.survey_status=:status)
+          AND (:program IS NULL OR s.program_id=:program OR EXISTS(SELECT 1 FROM program child WHERE child.program_id=s.program_id AND child.parent_program_id=:program))
           AND (:q IS NULL OR UPPER(s.survey_name) LIKE :like_q OR UPPER(p.detail_program_name) LIKE :like_q)
           AND (EXISTS(SELECT 1 FROM user_account u WHERE u.user_id=:actor AND u.user_type IN ('ADMIN','MASTER') AND u.is_active='Y')
                OR EXISTS(SELECT 1 FROM lecture_event e JOIN lecture_professor_user pu ON pu.professor_id=e.professor_id
@@ -36,7 +38,7 @@ export function surveysRouter(db) {
         ORDER BY s.start_date DESC,s.survey_id DESC
         OFFSET :offset ROWS FETCH NEXT :limit ROWS ONLY`, {
         status: req.query.status ? choice(req.query.status, ["DRAFT", "OPEN", "CLOSED"]) : null,
-        q, like_q: `%${(q || "").toUpperCase()}%`, actor: req.user.userId, ...paging(req.query),
+        q, program, like_q: `%${(q || "").toUpperCase()}%`, actor: req.user.userId, ...paging(req.query),
       },
     ))));
   });

@@ -59,7 +59,9 @@ function fields(body) {
     "예산은 0 이상의 정수로 입력하세요.",
   );
   const values = {
+    operating_mode: choice(body.operatingMode || "EXISTING", ["EXISTING", "INDEPENDENT"]),
     program_id: optionalId(body.programId),
+    program_category_code: optionalText(body.programCategoryCode, 30),
     title: text(body.title, "강연명", 150),
     lecturer_name: optionalText(body.lecturerName, 100),
     description: optionalText(body.description, 1000),
@@ -72,6 +74,8 @@ function fields(body) {
     budget_purpose: optionalText(body.budgetPurpose),
     notes: optionalText(body.notes),
   };
+  ensure(values.operating_mode === "EXISTING" ? values.program_category_code === null : values.program_id === null,
+    400, "강연 운영 형태와 프로그램 연결을 확인하세요.");
   ensure(values.capacity <= 999999, 400, "정원은 999999명 이하입니다.");
   ensure(
     !values.start_at || !values.end_at || values.start_at < values.end_at,
@@ -82,7 +86,7 @@ function fields(body) {
 }
 function complete(v) {
   ensure(
-    v.PROGRAM_ID &&
+    ((v.OPERATING_MODE || "EXISTING") === "EXISTING" ? v.PROGRAM_ID : v.PROGRAM_CATEGORY_CODE) &&
       v.LECTURER_NAME &&
       v.DESCRIPTION &&
       v.START_AT &&
@@ -90,7 +94,7 @@ function complete(v) {
       v.LOCATION &&
       v.CAPACITY,
     400,
-    "프로그램, 강연자, 상세 내용, 일시, 장소와 정원을 입력하세요.",
+    "운영 형태, 강연자, 상세 내용, 일시, 장소와 정원을 확인하세요.",
   );
   ensure(
     !v.REQUESTED_AMOUNT || (v.PROJECT_BUDGET_ID && v.BUDGET_PURPOSE),
@@ -101,7 +105,9 @@ function complete(v) {
 
 // SQL identifiers come only from this fixed server-side list.
 const columns = [
+  "operating_mode",
   "program_id",
+  "program_category_code",
   "title",
   "lecturer_name",
   "description",
@@ -118,11 +124,12 @@ const bind = (k) =>
   ["start_at", "end_at"].includes(k)
     ? `TO_TIMESTAMP(:${k},'YYYY-MM-DD"T"HH24:MI')`
     : ":" + k;
-const selectSql = `SELECT r.*,p.name professor_name,p.affiliation,g.detail_program_name program_name,
+const selectSql = `SELECT r.*,p.name professor_name,p.affiliation,g.detail_program_name program_name,t.category_name program_category_name,
  TO_CHAR(r.start_at,'YYYY-MM-DD"T"HH24:MI') start_input,TO_CHAR(r.end_at,'YYYY-MM-DD"T"HH24:MI') end_input,
  b.project_name,b.budget_name,b.adjustable_balance available_amount
  FROM lecture_request r JOIN professor p ON p.professor_id=r.professor_id
  LEFT JOIN program g ON g.program_id=r.program_id
+ LEFT JOIN program_type t ON t.category_code=r.program_category_code
  LEFT JOIN v_budget_management b ON b.project_budget_id=r.project_budget_id AND EXISTS
  (SELECT 1 FROM professor_project m WHERE m.project_id=b.project_id AND m.professor_id=r.professor_id)`;
 const visible = (review) =>
@@ -164,6 +171,8 @@ async function save(c, req, creating) {
     "수정할 수 없는 신청입니다.",
   );
   const values = fields(req.body);
+  if (values.operating_mode === "INDEPENDENT")
+    ensure(await one(c, "SELECT category_code FROM program_type WHERE category_code=:code AND is_active='Y'", { code: values.program_category_code }), 400, "사용할 수 없는 프로그램 유형입니다.");
   if (previous?.STATUS === "PENDING" || req.body.submit === true)
     complete(
       Object.fromEntries(
@@ -241,24 +250,37 @@ async function transition(c, actor, r, action, reason = null) {
   if (next === "APPROVED") {
     // Use the locked row for the approved content, never the reviewer's payload.
     const result = await c.execute(
-      `DECLARE v lecture_request%ROWTYPE; l_id NUMBER;
+      `DECLARE v lecture_request%ROWTYPE; l_id NUMBER; p_id NUMBER; v_org professor.affiliation%TYPE;
  BEGIN
  SELECT * INTO v FROM lecture_request WHERE request_id=:rid;
- lecture_workflow.create_lecture(:actor,v.program_id,v.title,v.lecturer_name,v.location,v.start_at,v.end_at,v.capacity,NULL,l_id);
+ IF v.operating_mode='INDEPENDENT' THEN
+   SELECT affiliation INTO v_org FROM professor WHERE professor_id=v.professor_id;
+   INSERT INTO program(program_id,program_type,detail_program_name,program_date,host_org,program_category_code,
+     operating_form,operating_start_date,operating_end_date,manager_name,description,program_status)
+   VALUES(program_seq.NEXTVAL,v.program_category_code,v.title,TRUNC(CAST(v.start_at AS DATE)),v_org,
+     v.program_category_code,'SINGLE',TRUNC(CAST(v.start_at AS DATE)),TRUNC(CAST(v.end_at AS DATE)),v.lecturer_name,v.description,'PLANNED')
+   RETURNING program_id INTO p_id;
+ ELSE p_id:=v.program_id;
+ END IF;
+ lecture_workflow.create_lecture(:actor,p_id,v.title,v.lecturer_name,v.location,v.start_at,v.end_at,v.capacity,NULL,l_id);
  lecture_workflow.assign_professor(:actor,l_id,v.professor_id,v.requester_id);
+ :program_id:=p_id;
  :out_id:=l_id;
  END;`,
-      { rid, actor, out_id: outNumber() },
+      { rid, actor, program_id: outNumber(), out_id: outNumber() },
     );
     lecture = result.outBinds.out_id;
+    r.PROGRAM_ID = result.outBinds.program_id;
+    if (r.OPERATING_MODE === "INDEPENDENT")
+      await audit(c, actor, "PROGRAM", r.PROGRAM_ID, "CREATE", null, r.TITLE, "Independent lecture program approved");
   }
   await c.execute(
     `UPDATE lecture_request SET status=:newState,revision=revision+1,
  submitted_at=CASE WHEN :newState='PENDING' THEN LOCALTIMESTAMP ELSE submitted_at END,
  reviewed_by=CASE WHEN :newState IN ('APPROVED','REJECTED') THEN :actor END,
  reviewed_at=CASE WHEN :newState IN ('APPROVED','REJECTED') THEN LOCALTIMESTAMP END,
- rejection_reason=:reason,lecture_id=:lecture WHERE request_id=:rid`,
-    { newState: next, actor, reason, lecture, rid },
+ rejection_reason=:reason,lecture_id=:lecture,program_id=NVL(:program,program_id) WHERE request_id=:rid`,
+    { newState: next, actor, reason, lecture, program: next === "APPROVED" ? r.PROGRAM_ID : null, rid },
   );
   await history(c, actor, rid, action.toUpperCase(), r.STATUS, next, reason);
   return {
@@ -302,6 +324,8 @@ export function lectureRequestsRouter(db, review = false) {
           c,
           "SELECT program_id,detail_program_name program_name FROM program ORDER BY detail_program_name",
         );
+        const programTypes = await rows(c,
+          "SELECT category_code,category_name FROM program_type WHERE is_active='Y' ORDER BY sort_order,category_code");
         const budgets = review
           ? []
           : await rows(c, budgetSql, { prof: professor.PROFESSOR_ID });
@@ -324,7 +348,7 @@ export function lectureRequestsRouter(db, review = false) {
               )
             ).N
           : null;
-        return { professor, programs, budgets, items, pending };
+        return { professor, programs, programTypes, budgets, items, pending };
       }),
     );
   });
