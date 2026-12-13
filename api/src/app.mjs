@@ -12,6 +12,7 @@ import { publicLecturesRouter, lecturesRouter } from "./modules/lectures.mjs";
 import { mileageRouter } from "./modules/mileage.mjs";
 import { surveysRouter } from "./modules/surveys.mjs";
 import { professorDashboardRouter } from "./modules/professor-dashboard.mjs";
+import { lectureRequestsRouter } from "./modules/lecture-requests.mjs";
 export function createApp({
   db,
   origin = "https://localhost:5173",
@@ -68,6 +69,8 @@ export function createApp({
   });
   app.use("/api/auth", authRouter(db, sendReset));
   app.use("/api/professor-dashboard", professorDashboardRouter(db));
+  app.use("/api/lecture-requests", lectureRequestsRouter(db));
+  app.use("/api/admin/lecture-requests", lectureRequestsRouter(db, true));
   // Public lecture routes still pass the origin guard. If a session cookie is
   // supplied it is verified and used for ownership checks; actor IDs are never
   // accepted from request bodies or headers.
