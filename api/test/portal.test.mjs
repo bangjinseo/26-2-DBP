@@ -216,6 +216,17 @@ test("student receives only the latest own change status and cannot open request
   assert.deepEqual(r.body, { items: [{ REQUEST_STATUS: "PENDING" }], hasNext: false });
   await h.req("get", "/students/change-requests/40").expect(403);
 });
+test("student progress keeps the latest request separate from the paginated own history", async () => {
+  const latest = { REQUEST_ID: 50, REQUEST_STATUS: "REJECTED", REJECTION_REASON: "연락처 확인 필요" };
+  const previous = { REQUEST_ID: 20, REQUEST_STATUS: "APPROVED", FIELD_NAMES: "mobile_phone" };
+  const h = harness(undefined, undefined, (sql, b) => {
+    assert.match(sql, /WHERE s\.user_id=:owner/);
+    assert.deepEqual(b, { owner: 101, history_start: 27, history_end: 52 });
+    return { rows: [latest, previous] };
+  });
+  const r = await h.req("get", "/students/change-requests?view=progress&page=2&userId=102").expect(200);
+  assert.deepEqual(r.body, { latest, items: [previous], hasNext: false });
+});
 test("student submission quota returns the requested message without calling the package", async () => {
   const h = harness(undefined, undefined, (sql) => {
     if (sql.endsWith("FOR UPDATE")) return { rows: [{ STUDENT_ID: 1 }] };
