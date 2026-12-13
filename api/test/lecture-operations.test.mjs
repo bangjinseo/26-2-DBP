@@ -103,6 +103,7 @@ test("assigned lecture roster returns one-row-safe summary and includes the no-s
   const listSql = h.calls.find(({ sql }) => sql.includes("FROM lecture_registration r LEFT JOIN student"))?.sql;
   assert.match(listSql, /LEFT JOIN lecture_attendance/);
   assert.match(listSql, /LEFT JOIN user_account/);
+  assert.match(listSql, /correction_status/);
 });
 
 test("professor with a lecture permission is denied outside assigned lecture scope", async () => {

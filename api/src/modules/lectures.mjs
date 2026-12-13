@@ -377,7 +377,10 @@ export function lecturesRouter(db) {
       `SELECT r.registration_id,r.lecture_id,r.student_id,r.participant_name,r.participant_type,r.contact_info,
               s.student_no,s.student_name,r.registered_at,r.status,a.attendance_id,a.checked_at,a.attendance_type,a.confirmation_status,
               r.status registration_status,CASE WHEN a.is_unregistered='Y' THEN 'UNREGISTERED' ELSE r.status END application_status,
-              a.is_unregistered,a.confirmed_by,u.login_id confirmed_by_login_id,a.confirmed_at
+              a.is_unregistered,a.confirmed_by,u.login_id confirmed_by_login_id,a.confirmed_at,
+              (SELECT c.status FROM lecture_attendance_correction c
+                WHERE c.correction_id=(SELECT MAX(c2.correction_id) FROM lecture_attendance_correction c2
+                                        WHERE c2.attendance_id=a.attendance_id)) correction_status
          FROM lecture_registration r LEFT JOIN student s ON s.student_id=r.student_id
          LEFT JOIN lecture_attendance a
            ON a.lecture_id=r.lecture_id AND a.registration_id=r.registration_id
