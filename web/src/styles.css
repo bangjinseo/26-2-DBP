@@ -405,6 +405,36 @@ tbody tr:hover {
   border-bottom: 2px solid #263f54;
   font-weight: bold;
 }
+/* 하위 메뉴: 밑줄 없이 세로 구분선과 텍스트 색으로만 구분 */
+.tabs.tabs-text {
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 0;
+  border-bottom: 0;
+  margin: -4px 0 14px;
+}
+.tabs.tabs-text button {
+  background: transparent;
+  box-shadow: none;
+  border: 0;
+  border-radius: 0;
+  padding: 4px 12px;
+  font-size: 14px;
+  font-weight: 400;
+  color: #7a828e;
+  transition: color 0.15s ease;
+}
+.tabs.tabs-text button + button {
+  border-left: 1px solid #d9dde3;
+}
+.tabs.tabs-text button:hover {
+  color: #263f54;
+}
+.tabs.tabs-text button[aria-selected="true"] {
+  color: #263f54;
+  font-weight: 600;
+  border-bottom: 0;
+}
 .state {
   padding: 48px;
   text-align: center;
