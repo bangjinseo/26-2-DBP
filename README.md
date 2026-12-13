@@ -200,13 +200,15 @@ Oracle AI Database 26ai Free와 SQL Developer의 스크립트 실행(F5)을 기�
 | 6 | `sql/03_satisfaction_seed.sql` | 만족도 권한 부여와 가상 조사·응답 데이터 |
 | 7 | `sql/10_budget_operations.sql` | 예산 수립·복사·상태변경·전용·부서이관·시뮬레이션 확정 패키지 |
 | 8 | `sql/10_lecture_workflow.sql` | 강연 등록·신청·QR 출석·출석 확정·마일리지·만족도 연결 |
-| 9 | `sql/03_queries.sql` | Q01~Q09와 Q12, 입력조건·예상값 |
-| 10 | `sql/06_satisfaction_queries.sql` | Q10/Q11과 만족도 공통로그 조회 |
-| 11 | `sql/04_tests.sql` | 학생·TOPCIT·마일리지·예산 오류·경계·권한·로그·롤백 자동 검증 |
-| 12 | `sql/07_satisfaction_tests.sql` | 만족도 집계·권한·마감·빈 답변·답변 변경이력 검증 |
-| 13 | `sql/09_budget_cashflow_tests.sql` | 수입·지급·현금잔액·통합거래 조회와 롤백 검증 |
-| 14 | `sql/11_budget_operations_tests.sql` | 예산 생성·삭제차단·전용·이관·한도·시뮬레이션·로그 롤백 검증 |
-| 15 | `sql/11_lecture_workflow_tests.sql` | 강연 신청·QR·중복·권한·마일리지·롤백 검증 |
+| 9 | `sql/13_lecture_attendance_correction.sql` | 출석 정정·마일리지 회수와 재확정 패키지 |
+| 10 | `sql/03_queries.sql` | Q01~Q09와 Q12, 입력조건·예상값 |
+| 11 | `sql/06_satisfaction_queries.sql` | Q10/Q11과 만족도 공통로그 조회 |
+| 12 | `sql/04_tests.sql` | 학생·TOPCIT·마일리지·예산 오류·경계·권한·로그·롤백 자동 검증 |
+| 13 | `sql/07_satisfaction_tests.sql` | 만족도 집계·권한·마감·빈 답변·답변 변경이력 검증 |
+| 14 | `sql/09_budget_cashflow_tests.sql` | 수입·지급·현금잔액·통합거래 조회와 롤백 검증 |
+| 15 | `sql/11_budget_operations_tests.sql` | 예산 생성·삭제차단·전용·이관·한도·시뮬레이션·로그 롤백 검증 |
+| 16 | `sql/11_lecture_workflow_tests.sql` | 강연 신청·QR·중복·권한·마일리지·롤백 검증 |
+| 17 | `sql/13_lecture_attendance_correction_tests.sql` | 출석 정정·마일리지 회수·재확정·로그 실패 롤백 검증 |
 | 선택 | `sql/05_workflow_examples.sql` | 기존 마일리지·지출 승인 전후 시연 |
 
 학생·TOPCIT 수작업 예상값과 필수 검증 대응은 [`docs/학생_TOPCIT_구현및검증.md`](docs/%ED%95%99%EC%83%9D_TOPCIT_%EA%B5%AC%ED%98%84%EB%B0%8F%EA%B2%80%EC%A6%9D.md)에 정리했다.

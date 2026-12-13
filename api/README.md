@@ -71,6 +71,7 @@ GET /api/budget/items/:projectBudgetId/transactions?type=ALL&status=ALL&from=202
 
 ```text
 GET    /api/lectures?q=&status=&from=YYYY-MM-DD&to=YYYY-MM-DD
+GET    /api/lectures/summary?from=YYYY-MM-DD&to=YYYY-MM-DD
 GET    /api/lectures/options
 GET    /api/public/lectures/:id
 GET    /api/admin/lecture-logs?lectureId=1
@@ -90,12 +91,16 @@ PATCH  /api/lectures/:id/qr/:tokenId
 POST   /api/lectures/:id/check-in
 GET    /api/lectures/:id/attendance
 POST   /api/lectures/:id/attendance/:attendanceId/review
+POST   /api/lectures/:lectureId/attendance/:attendanceId/correct
+POST   /api/lectures/:lectureId/attendance/:attendanceId/reconfirm
 POST   /api/lectures/:id/confirm-attendance
 POST   /api/lectures/:id/create-mileage
 GET    /api/lectures/:id/mileage
 GET    /api/lectures/:id/mileage/history?studentId=1
 POST   /api/mileage-applications/:id/revoke
 ```
+
+월별 요약은 강연 시작일 범위의 강연 수, 신청 수, 확정 출석 수, 출석 검토 대기 수를 반환함. 출석 정정은 사유를 필수로 받으며 연결된 승인 마일리지 회수와 `CHANGE_LOG`를 같은 트랜잭션에서 처리함. 재확정은 기존 마일리지 신청과 적립 행을 재사용함. 강연·출석·마일리지 변경 패키지는 내부 COMMIT을 수행하지 않음.
 
 강연 생성 본문은 `programId`, `title`, `lecturerName`, `location`, `lectureStartAt`, `lectureEndAt`, `capacity`, 선택값 `mileageStandardId`를 받음. QR 원문은 발급 응답에서 한 번만 반환하며 DB에는 해시만 보관함. CSV는 UTF-8이며 `student_id` 또는 `participant_name,name`과 `contact_info,contact` 열을 사용함.
 

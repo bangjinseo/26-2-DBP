@@ -21,6 +21,7 @@ END;
 @@11_student_topcit_workflow_update.sql
 @@10_budget_operations.sql
 @@10_lecture_workflow.sql
+@@13_lecture_attendance_correction.sql
 @@12_portal_operations_permissions.sql
 DECLARE v NUMBER;
 BEGIN
@@ -35,4 +36,5 @@ END;
 @@09_budget_cashflow_tests.sql
 @@11_budget_operations_tests.sql
 @@11_lecture_workflow_tests.sql
+@@13_lecture_attendance_correction_tests.sql
 PROMPT DEMO COMPLETED

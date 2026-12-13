@@ -63,3 +63,16 @@ test("anonymous public registration retains the guest policy", async () => {
   assert.equal(call.binds.name, "Guest");
   assert.equal(h.calls.some(({ sql }) => sql.includes("auth_session WHERE token_hash")), false);
 });
+
+test("attendance correction forwards the session actor and reason to the atomic workflow", async () => {
+  const h = setup({ permissions: ["LECTURE_ATTENDANCE_CONFIRM", "MILEAGE_PROCESS"] });
+  await h.req("post", "/lectures/12/attendance/31/correct", { reason: "잘못 확인한 출석" , actorId: 999 }, true).expect(200);
+  const call = h.calls.find(({ sql }) => sql.includes("lecture_correction_workflow.correct_attendance"));
+  assert.deepEqual(call.binds, { actor: 101, lecture: 12, attendance: 31, reason: "잘못 확인한 출석" });
+});
+
+test("user without attendance permission cannot correct attendance", async () => {
+  const h = setup({ permissions: ["LECTURE_READ"] });
+  await h.req("post", "/lectures/12/attendance/31/correct", { reason: "forged" }, true).expect(403);
+  assert.equal(h.calls.some(({ sql }) => sql.includes("lecture_correction_workflow.correct_attendance")), false);
+});

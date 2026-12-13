@@ -255,7 +255,10 @@ export function lecturesRouter(db) {
     const attendance = await db.transaction((c) => rows(c,
       `SELECT a.attendance_id,a.lecture_id,a.registration_id,a.student_id,a.is_unregistered,
               r.participant_name,r.participant_type,r.contact_info,a.checked_at,a.attendance_type,
-              a.confirmation_status,a.confirmed_by,a.confirmed_at
+              a.confirmation_status,a.confirmed_by,a.confirmed_at,
+              (SELECT c.status FROM lecture_attendance_correction c
+                WHERE c.correction_id=(SELECT MAX(c2.correction_id) FROM lecture_attendance_correction c2
+                                        WHERE c2.attendance_id=a.attendance_id)) correction_status
          FROM lecture_attendance a JOIN lecture_registration r ON r.registration_id=a.registration_id
         WHERE a.lecture_id=:lecture ORDER BY a.checked_at`, { lecture: id(req.params.id) },
     ));
@@ -268,6 +271,22 @@ export function lecturesRouter(db) {
       action: choice(req.body.action, ["CONFIRMED", "REJECTED"]), reason: text(req.body.reason, "검토 사유"),
     }));
     res.json({ message: "출석이 검토되었습니다." });
+  });
+
+  r.post("/lectures/:lectureId/attendance/:attendanceId/correct", permit("LECTURE_ATTENDANCE_CONFIRM"), async (req, res) => {
+    await db.transaction((c) => c.execute("BEGIN lecture_correction_workflow.correct_attendance(:actor,:lecture,:attendance,:reason); END;", {
+      actor: req.user.userId, lecture: id(req.params.lectureId), attendance: id(req.params.attendanceId),
+      reason: text(req.body.reason, "정정 사유", 500),
+    }));
+    res.json({ message: "출석 정정과 연결 마일리지 회수가 완료되었습니다." });
+  });
+
+  r.post("/lectures/:lectureId/attendance/:attendanceId/reconfirm", permit("LECTURE_ATTENDANCE_CONFIRM"), async (req, res) => {
+    await db.transaction((c) => c.execute("BEGIN lecture_correction_workflow.reconfirm_attendance(:actor,:lecture,:attendance,:reason); END;", {
+      actor: req.user.userId, lecture: id(req.params.lectureId), attendance: id(req.params.attendanceId),
+      reason: text(req.body.reason, "재확정 사유", 500),
+    }));
+    res.json({ message: "출석 재확정 처리가 완료되었습니다." });
   });
 
   r.post("/lectures/:id/confirm-attendance", permit("LECTURE_ATTENDANCE_CONFIRM"), async (req, res) => {
