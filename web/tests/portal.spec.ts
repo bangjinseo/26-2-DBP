@@ -274,7 +274,7 @@ test("integrated budget and lecture workspaces use the common portal shell", asy
   await page.getByRole("button", { name: "예산 수립 및 집행", exact: true }).click();
   await expect(page.getByRole("heading", { name: "예산 수립 및 집행 관리" })).toBeVisible();
   await expect(page.getByRole("cell", { name: "B-001" })).toBeVisible();
-  await expect(page.getByText("승인 대기 2건")).toBeVisible();
+  await expect(page.getByRole("region",{name:"전체 예산 합계"})).toContainText(/승인 대기.*2건/);
   await page.getByRole("button", { name: "상세 보기" }).click();
   await expect(page.getByRole("region", { name: "강연 운영 예산 거래 상세" })).toBeVisible();
   await expect(page.getByRole("cell", { name: "특강 강사료" })).toBeVisible();
@@ -282,13 +282,13 @@ test("integrated budget and lecture workspaces use the common portal shell", asy
   await expect(page.getByRole("region", { name: "강연 운영 예산 거래 상세" })).toHaveCount(0);
   await page.getByRole("tab", { name: "집행 시뮬레이션" }).click();
   await page.getByRole("combobox", { name: "예산", exact: true }).selectOption({ label: "강연 운영 예산" });
-  await page.getByLabel("예상 지출").fill("500000");
+  await page.getByRole("spinbutton",{name:"예상 지출",exact:true}).fill("500000");
   await page.getByRole("button", { name: "비교안 추가" }).click();
-  await expect(page.getByRole("cell", { name: "₩500,000" }).first()).toBeVisible();
+  await expect(page.getByRole("cell", { name: "500,000원" }).first()).toBeVisible();
   await expect(page.getByRole("cell", { name: "한도 임박" })).toBeVisible();
   await page.getByRole("tab", { name: "예산 수립" }).click();
   await page.getByRole("tab", { name: "집행 시뮬레이션" }).click();
-  await expect(page.getByRole("cell", { name: "₩500,000" }).first()).toBeVisible();
+  await expect(page.getByRole("cell", { name: "500,000원" }).first()).toBeVisible();
   await page.getByRole("button", { name: "강연", exact: true }).click();
   await expect(page.getByRole("heading", { name: "강연 관리" })).toBeVisible();
   await expect(page.getByRole("cell", { name: "Oracle 실무 특강" })).toBeVisible();
@@ -328,14 +328,14 @@ test("simulation compares without writes and registers only the confirmed row", 
   await page.getByRole("tab", { name: "집행 시뮬레이션" }).click();
   await page.getByRole("combobox", { name: "예산", exact: true }).selectOption("1");
   for (const amount of ["300000", "500000"]) {
-    await page.getByLabel("예상 지출").fill(amount);
+    await page.getByRole("spinbutton",{name:"예상 지출",exact:true}).fill(amount);
     await page.getByRole("button", { name: "비교안 추가" }).click();
   }
   await expect(page.getByRole("cell", { name: "비교 중" })).toHaveCount(2);
   expect(writes).toEqual([]);
 
-  const selected = page.getByRole("row").filter({ has: page.getByRole("cell", { name: "₩300,000", exact: true }) });
-  await selected.getByRole("button", { name: "PENDING 지출로 등록" }).click();
+  const selected = page.getByRole("row").filter({ has: page.getByRole("cell", { name: "300,000원", exact: true }) });
+  await selected.getByRole("button", { name: "지출 신청 등록" }).click();
   const dialog = page.getByRole("dialog", { name: "비교안 지출 신청 확정" });
   await dialog.getByLabel("확정 지출 내용").fill("시뮬레이션 확인");
   expect(writes).toEqual([]);
@@ -344,7 +344,7 @@ test("simulation compares without writes and registers only the confirmed row", 
   await dialog.getByRole("button", { name: "저장", exact: true }).click();
   expect((await sent).postDataJSON()).toMatchObject({ projectBudgetId: 1, amount: 300000 });
   await expect(selected.getByRole("cell", { name: "등록 완료" })).toBeVisible();
-  await expect(selected.getByRole("button", { name: "PENDING 지출로 등록" })).toBeDisabled();
+  await expect(selected.getByRole("button", { name: "지출 신청 등록" })).toBeDisabled();
   await expect(page.getByRole("cell", { name: "비교 중" })).toHaveCount(1);
   expect(writes).toEqual(["/api/budget-simulations/confirm"]);
 });
