@@ -303,3 +303,48 @@ test("mobile budget table and inline detail stay inside the viewport", async ({ 
   await expect(page.getByRole("region", { name: "강연 운영 예산 거래 상세" })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
+
+test("simulation compares without writes and registers only the confirmed row", async ({ page }) => {
+  await mock(page, master);
+  await page.route("**/api/budgets/meta", (route) => route.fulfill({
+    json: {
+      projects: [], items: [], departments: [],
+      professors: [{ PROFESSOR_ID: 1, NAME: "가상교수" }],
+      subjects: [{ EXPENSE_SUBJECT_ID: 1, SUBJECT_NAME: "산학협력" }],
+    },
+  }));
+  await page.route("**/api/budget-simulations/confirm", (route) =>
+    route.fulfill({ status: 201, json: { id: 99 } }),
+  );
+  const writes: string[] = [];
+  page.on("request", (request) => {
+    if (request.method() === "POST" && new URL(request.url()).pathname.startsWith("/api/")) {
+      writes.push(new URL(request.url()).pathname);
+    }
+  });
+
+  await page.goto("/");
+  await page.getByRole("button", { name: "예산 수립 및 집행", exact: true }).click();
+  await page.getByRole("tab", { name: "집행 시뮬레이션" }).click();
+  await page.getByRole("combobox", { name: "예산", exact: true }).selectOption("1");
+  for (const amount of ["300000", "500000"]) {
+    await page.getByLabel("예상 지출").fill(amount);
+    await page.getByRole("button", { name: "비교안 추가" }).click();
+  }
+  await expect(page.getByRole("cell", { name: "비교 중" })).toHaveCount(2);
+  expect(writes).toEqual([]);
+
+  const selected = page.getByRole("row").filter({ has: page.getByRole("cell", { name: "₩300,000", exact: true }) });
+  await selected.getByRole("button", { name: "PENDING 지출로 등록" }).click();
+  const dialog = page.getByRole("dialog", { name: "비교안 지출 신청 확정" });
+  await dialog.getByLabel("확정 지출 내용").fill("시뮬레이션 확인");
+  expect(writes).toEqual([]);
+
+  const sent = page.waitForRequest("**/api/budget-simulations/confirm");
+  await dialog.getByRole("button", { name: "저장", exact: true }).click();
+  expect((await sent).postDataJSON()).toMatchObject({ projectBudgetId: 1, amount: 300000 });
+  await expect(selected.getByRole("cell", { name: "등록 완료" })).toBeVisible();
+  await expect(selected.getByRole("button", { name: "PENDING 지출로 등록" })).toBeDisabled();
+  await expect(page.getByRole("cell", { name: "비교 중" })).toHaveCount(1);
+  expect(writes).toEqual(["/api/budget-simulations/confirm"]);
+});
