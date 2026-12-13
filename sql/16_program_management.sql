@@ -1,6 +1,8 @@
 -- Additive program structure for unified program operations.
 -- Apply after sql/15_lecture_request.sql. Existing program and lecture rows remain intact.
 DECLARE
+  n NUMBER;
+  next_program NUMBER;
   PROCEDURE add_column(p_name VARCHAR2,p_stmt VARCHAR2) IS
     n NUMBER;
   BEGIN
@@ -13,8 +15,6 @@ DECLARE
     SELECT COUNT(*) INTO n FROM user_constraints WHERE constraint_name=p_name;
     IF n=0 THEN EXECUTE IMMEDIATE p_stmt; END IF;
   END;
-  n NUMBER;
-  next_program NUMBER;
 BEGIN
   add_column('PROGRAM_CATEGORY_CODE','ALTER TABLE program ADD program_category_code VARCHAR2(30 CHAR)');
   add_column('OPERATING_FORM','ALTER TABLE program ADD operating_form VARCHAR2(12 CHAR) DEFAULT ''SINGLE''');
@@ -41,7 +41,8 @@ BEGIN
   END IF;
   add_constraint('FK_PROGRAM_CATEGORY',q'~ALTER TABLE program ADD CONSTRAINT fk_program_category FOREIGN KEY(program_category_code) REFERENCES program_type(category_code)~');
 
-  MERGE INTO program_type t USING (
+  -- program_type is created dynamically above, so the MERGE must also run dynamically.
+  EXECUTE IMMEDIATE q'~MERGE INTO program_type t USING (
     SELECT 'CAPSTONE' category_code,'캡스톤디자인' category_name,10 sort_order FROM dual UNION ALL
     SELECT 'LECTURE_EDU','강연·교육',20 FROM dual UNION ALL
     SELECT 'CONTEST','경진대회·공모전',30 FROM dual UNION ALL
@@ -50,7 +51,7 @@ BEGIN
     SELECT 'OVERSEAS','해외연수',60 FROM dual UNION ALL
     SELECT 'OTHER','기타',70 FROM dual
   ) s ON (t.category_code=s.category_code)
-  WHEN NOT MATCHED THEN INSERT(category_code,category_name,sort_order) VALUES(s.category_code,s.category_name,s.sort_order);
+  WHEN NOT MATCHED THEN INSERT(category_code,category_name,sort_order) VALUES(s.category_code,s.category_name,s.sort_order)~';
 
   SELECT COUNT(*) INTO n FROM user_sequences WHERE sequence_name='PROGRAM_SEQ';
   IF n=0 THEN
@@ -84,7 +85,7 @@ BEGIN
     AND (status IN ('DRAFT','CANCELLED') OR
       (lecturer_name IS NOT NULL AND description IS NOT NULL AND start_at IS NOT NULL AND end_at IS NOT NULL
        AND location IS NOT NULL AND capacity IS NOT NULL AND submitted_at IS NOT NULL
-       AND (requested_amount=0 OR (project_budget_id IS NOT NULL AND budget_purpose IS NOT NULL))))~'; END IF;
+       AND (requested_amount=0 OR (project_budget_id IS NOT NULL AND budget_purpose IS NOT NULL)))))~'; END IF;
 END;
 /
 COMMIT;
