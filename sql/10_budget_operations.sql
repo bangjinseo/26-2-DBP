@@ -205,6 +205,13 @@ CREATE OR REPLACE PACKAGE BODY budget_cashflow_workflow AS
   RETURN v_total;
  END;
 
+ FUNCTION reserved_total(p_budget NUMBER) RETURN NUMBER IS v_total NUMBER;
+ BEGIN
+  SELECT NVL(SUM(expense_amount),0) INTO v_total
+  FROM expense WHERE project_budget_id=p_budget AND status IN ('PENDING','APPROVED');
+  RETURN v_total;
+ END;
+
  PROCEDURE register_income(
   p_actor NUMBER,p_budget NUMBER,p_date DATE,p_amount NUMBER,
   p_type VARCHAR2,p_description VARCHAR2,p_id OUT NUMBER) IS v_budget NUMBER;
@@ -508,7 +515,9 @@ CREATE OR REPLACE PACKAGE BODY budget_cashflow_workflow AS
   IF v_status<>'CONFIRMED' OR p_amount IS NULL OR p_amount<=0 THEN
    RAISE_APPLICATION_ERROR(-20007,'Only open budget accepts a positive expense');
   END IF;
-  v_total:=approved_total(p_budget);
+  -- The budget row lock serializes confirmations. Pending requests reserve capacity
+  -- so concurrent simulation confirmations cannot overbook the same budget.
+  v_total:=reserved_total(p_budget);
   IF v_total+p_amount>v_amount OR v_total+p_amount>v_limit THEN
    RAISE_APPLICATION_ERROR(-20003,'Simulation exceeds budget or spending limit');
   END IF;

@@ -10,6 +10,7 @@ DECLARE
  v_after NUMBER;
  v_source_amount NUMBER;
  v_source_limit NUMBER;
+ v_available NUMBER;
  v_failed BOOLEAN;
 
  PROCEDURE assert_number(p_name VARCHAR2,p_actual NUMBER,p_expected NUMBER) IS
@@ -92,6 +93,25 @@ BEGIN
  assert_number('simulation confirmation creates one pending expense',v_after,1);
  SELECT COUNT(*) INTO v_after FROM expense;
  assert_number('simulation total expense increase',v_after,v_before+1);
+
+ -- 승인 및 기존 대기 지출이 한도를 예약하므로 추가 확정의 초과분을 차단함.
+ SELECT LEAST(pb.current_amount,pb.spending_limit)
+        -NVL(SUM(CASE WHEN e.status IN ('PENDING','APPROVED') THEN e.expense_amount ELSE 0 END),0)
+   INTO v_available
+   FROM project_budget pb LEFT JOIN expense e ON e.project_budget_id=pb.project_budget_id
+  WHERE pb.project_budget_id=5
+  GROUP BY pb.current_amount,pb.spending_limit;
+ SELECT COUNT(*) INTO v_before FROM expense WHERE project_budget_id=5;
+ v_failed:=FALSE;
+ BEGIN
+  budget_cashflow_workflow.confirm_simulation(
+   1,5,1,1,DATE '2026-11-20','예약 한도 초과 테스트',v_available+1,v_after
+  );
+ EXCEPTION WHEN OTHERS THEN v_failed:=TRUE;
+ END;
+ expect_error('simulation confirmation over reserved capacity',v_failed);
+ SELECT COUNT(*) INTO v_after FROM expense WHERE project_budget_id=5;
+ assert_number('failed simulation creates no expense',v_after,v_before);
 
  -- 승인 합계와 예산행 잠금을 이용해 두 번째 한도 초과 승인을 차단함.
  pbl_workflow.submit_expense(

@@ -28,6 +28,11 @@ const Decision = ({ status }: { status: Row[string] }) => {
     ? <span>{decisionLabel(key)}</span>
     : <span className={`budget-warning ${key === "OVER_LIMIT" ? "is-over" : "is-near"}`}>{decisionLabel(key)}</span>;
 };
+const simulationDecision = (current: number, approved: number, available: number, amount: number) => {
+  if (current === 0) return "CALCULATION_UNAVAILABLE";
+  if (amount > available || approved + amount > current) return "OVER_LIMIT";
+  return ((approved + amount) / current) * 100 >= 80 ? "NEAR_LIMIT" : "NORMAL";
+};
 
 export function BudgetPage({ user }: { user: User }) {
   const [tab, setTab] = useState("planning"), [page, setPage] = useState(1), [version, setVersion] = useState(0);
@@ -40,7 +45,8 @@ export function BudgetPage({ user }: { user: User }) {
   const [txType, setTxType] = useState("ALL"), [txApproval, setTxApproval] = useState("ALL"), [txPayment, setTxPayment] = useState("ALL");
   const [txFrom, setTxFrom] = useState(""), [txTo, setTxTo] = useState(""), [txQ, setTxQ] = useState("");
   const [detailBusy, setDetailBusy] = useState(false), [form, setForm] = useState<FormSpec | null>(null);
-  const [simulationAmount, setSimulationAmount] = useState(""), [simulations, setSimulations] = useState<Row[]>([]);
+  const [simulationAmount, setSimulationAmount] = useState(""), [simulationBudgetId, setSimulationBudgetId] = useState(""), [simulations, setSimulations] = useState<Row[]>([]);
+  const [confirmingSimulationId, setConfirmingSimulationId] = useState<string | number | null>(null);
   const toast = useToast();
   const manage = user.permissions.includes("BUDGET_MANAGE");
   const process = user.permissions.includes("EXPENSE_PROCESS");
@@ -80,7 +86,11 @@ export function BudgetPage({ user }: { user: User }) {
     return key !== null && key !== undefined && (selected.has(key) || selected.has(String(key)));
   });
   const one = selectedRows.length === 1 ? selectedRows[0] : null;
+  const simulationBudget = data.items.find((row) => String(row.PROJECT_BUDGET_ID) === simulationBudgetId) || null;
   const selectedTransaction = transactions.find((row) => transactionSelection.has(String(row.TRANSACTION_ID)));
+  useEffect(() => {
+    if (one?.PROJECT_BUDGET_ID !== null && one?.PROJECT_BUDGET_ID !== undefined) setSimulationBudgetId(String(one.PROJECT_BUDGET_ID));
+  }, [one?.PROJECT_BUDGET_ID]);
 
   const budgetFields = (row?: Row): Field[] => [
     { name: "projectId", label: "사업", type: "number", value: fieldValue(row?.PROJECT_ID), options: option(meta.projects, "PROJECT_ID", "PROJECT_NAME") },
@@ -94,13 +104,13 @@ export function BudgetPage({ user }: { user: User }) {
     { name: "spendingLimit", label: "지출 한도", type: "number", min: 0, value: row?.SPENDING_LIMIT ?? 0 },
     { name: "status", label: "상태", value: row?.DISPLAY_STATUS ?? "DRAFT", options: ["DRAFT", "OPEN", "CLOSED"].map((s) => ({ value: s, label: s })) },
   ];
-  const expenseFields = (simulation = false): Field[] => [
-    { name: "projectBudgetId", label: "예산", type: "number", value: fieldValue(detail?.PROJECT_BUDGET_ID ?? one?.PROJECT_BUDGET_ID), options: option(data.items, "PROJECT_BUDGET_ID", "BUDGET_NAME") },
+  const expenseFields = (simulation?: Row): Field[] => [
+    { name: "projectBudgetId", label: "예산", type: "number", value: fieldValue(simulation?.PROJECT_BUDGET_ID ?? detail?.PROJECT_BUDGET_ID ?? one?.PROJECT_BUDGET_ID), options: option(data.items, "PROJECT_BUDGET_ID", "BUDGET_NAME") },
     { name: "professorId", label: "지출 교수", type: "number", options: option(meta.professors, "PROFESSOR_ID", "NAME") },
     { name: "subjectId", label: "지출 세목", type: "number", options: option(meta.subjects, "EXPENSE_SUBJECT_ID", "SUBJECT_NAME") },
     { name: "expenseDate", label: "지출일", type: "date", value: new Date().toISOString().slice(0, 10) },
     { name: "detail", label: simulation ? "확정 지출 내용" : "지출 내용", maxLength: 200 },
-    { name: "amount", label: "금액", type: "number", min: 0, value: simulation ? Number(simulationAmount) : undefined },
+    { name: "amount", label: "금액", type: "number", min: 0, value: simulation?.EXPECTED_AMOUNT ?? undefined },
   ];
 
   const planningColumns: Column<Row>[] = [
@@ -191,7 +201,7 @@ export function BudgetPage({ user }: { user: User }) {
       <span className="summary-divider" aria-hidden="true" />
       <strong>검색 결과</strong><span>예산 {won(summary.filtered.CURRENT_AMOUNT)}</span><span>승인 지출 {won(summary.filtered.APPROVED_EXPENSE)}</span><span>잔액 {won(summary.filtered.BUDGET_BALANCE)}</span><span>대기 {Number(summary.filtered.PENDING_COUNT || 0).toLocaleString("ko-KR")}건 · {won(summary.filtered.PENDING_AMOUNT)}</span>
     </section>}
-    <Tabs active={tab} onChange={(id) => { setTab(id); setPage(1); setSelected(new Set()); setDetail(null); }} items={[
+    <Tabs active={tab} onChange={(id) => { setTab(id); setPage(1); setDetail(null); }} items={[
       { id: "overview", label: "예산 현황" }, { id: "planning", label: "예산 수립" }, { id: "expenses", label: "지출·수입 관리" },
       { id: "simulation", label: "집행 시뮬레이션" }, { id: "history", label: "변경 이력" },
     ]} />
@@ -224,13 +234,39 @@ export function BudgetPage({ user }: { user: User }) {
     </ActionToolbar>
     {tab === "simulation" && <section className="workspace-section">
       <h2>가상 지출 비교</h2><p>비교안은 브라우저에서만 계산되며 확정하기 전에는 지출 데이터가 생성되지 않습니다.</p>
-      <form className="inline-form" onSubmit={(e) => { e.preventDefault(); if (!one || !simulationAmount) return; const amount = Number(simulationAmount); setSimulations((items) => [...items, { ID: Date.now(), PROJECT_BUDGET_ID: one.PROJECT_BUDGET_ID, BUDGET_NAME: one.BUDGET_NAME, EXPECTED_AMOUNT: amount, AFTER_BALANCE: Number(one.CURRENT_AMOUNT) - Number(one.APPROVED_EXPENSE) - amount, AFTER_RATE: Number(one.CURRENT_AMOUNT) ? ((Number(one.APPROVED_EXPENSE) + amount) / Number(one.CURRENT_AMOUNT)) * 100 : null }]); }}>
-        <label>예상 지출<input type="number" min="0" value={simulationAmount} onChange={(e) => setSimulationAmount(e.target.value)} /></label><button disabled={!one}>비교안 추가</button><span>예산 수립 탭에서 예산 1건을 먼저 선택하세요.</span>
+      <form className="inline-form" onSubmit={(e) => {
+        e.preventDefault();
+        if (!simulationBudget || !simulationAmount) return;
+        const amount = Number(simulationAmount), current = Number(simulationBudget.CURRENT_AMOUNT), approved = Number(simulationBudget.APPROVED_EXPENSE);
+        const spendingLimit = Number(simulationBudget.SPENDING_LIMIT), available = Math.max(0, Math.min(current - approved, spendingLimit - approved));
+        const decision = simulationDecision(current, approved, available, amount);
+        setSimulations((items) => [...items, {
+          ID: `${Date.now()}-${items.length}`, PROJECT_BUDGET_ID: simulationBudget.PROJECT_BUDGET_ID, BUDGET_NAME: simulationBudget.BUDGET_NAME,
+          CURRENT_AMOUNT: current, APPROVED_EXPENSE: approved, SPENDING_LIMIT: spendingLimit, AVAILABLE_LIMIT: available,
+          EXPECTED_AMOUNT: amount, AFTER_BALANCE: current - approved - amount, AFTER_AVAILABLE_LIMIT: available - amount,
+          AFTER_RATE: current ? ((approved + amount) / current) * 100 : null, DECISION_STATUS: decision,
+          CAN_CONFIRM: current > 0 && amount > 0 && amount <= available ? 1 : 0, CONFIRM_STATUS: "비교 중",
+        }]);
+        setSimulationAmount("");
+      }}>
+        <label>예산<select value={simulationBudgetId} onChange={(e) => setSimulationBudgetId(e.target.value)} required><option value="">선택</option>{data.items.map((row) => <option key={String(row.PROJECT_BUDGET_ID)} value={String(row.PROJECT_BUDGET_ID)}>{String(row.BUDGET_NAME)}</option>)}</select></label>
+        <label>예상 지출<input type="number" min="1" value={simulationAmount} onChange={(e) => setSimulationAmount(e.target.value)} /></label><button disabled={!simulationBudget}>비교안 추가</button><span>선택한 예산은 탭을 이동해도 유지됩니다.</span>
       </form>
       <DataTable<Row> rows={simulations} rowKey={(r) => String(r.ID)} columns={[
-        { key: "budget", header: "예산", render: (r) => value(r, "BUDGET_NAME") }, { key: "amount", header: "예상 지출", render: (r) => won(r.EXPECTED_AMOUNT) },
-        { key: "balance", header: "지출 후 잔액", render: (r) => won(r.AFTER_BALANCE) }, { key: "rate", header: "예상 집행률", render: (r) => r.AFTER_RATE === null ? "계산 불가" : `${Number(r.AFTER_RATE).toFixed(1)}%` },
-        { key: "confirm", header: "확정", render: (r) => <button disabled={Number(r.AFTER_BALANCE) < 0 || !submit} onClick={() => { setSimulationAmount(String(r.EXPECTED_AMOUNT)); setDetail(data.items.find((b) => b.PROJECT_BUDGET_ID === r.PROJECT_BUDGET_ID) || null); edit("비교안 지출 신청 확정", "/budget-simulations/confirm", "POST", expenseFields(true), { projectBudgetId: r.PROJECT_BUDGET_ID, amount: r.EXPECTED_AMOUNT }); }}>PENDING 지출로 등록</button> },
+        { key: "budget", header: "예산", render: (r) => value(r, "BUDGET_NAME") },
+        { key: "current", header: "현재 예산", render: (r) => won(r.CURRENT_AMOUNT) },
+        { key: "approved", header: "승인 지출", render: (r) => won(r.APPROVED_EXPENSE) },
+        { key: "available", header: "사용 가능 한도", render: (r) => won(r.AVAILABLE_LIMIT) },
+        { key: "amount", header: "예상 지출", render: (r) => won(r.EXPECTED_AMOUNT) },
+        { key: "balance", header: "지출 후 잔액", render: (r) => won(r.AFTER_BALANCE) },
+        { key: "limit", header: "지출 후 한도", render: (r) => won(r.AFTER_AVAILABLE_LIMIT) },
+        { key: "rate", header: "예상 집행률", render: (r) => r.AFTER_RATE === null ? "계산 불가" : `${Number(r.AFTER_RATE).toFixed(1)}%` },
+        { key: "decision", header: "판정", render: (r) => <Decision status={r.DECISION_STATUS} /> },
+        { key: "status", header: "처리 상태", render: (r) => value(r, "CONFIRM_STATUS") },
+        { key: "confirm", header: "확정", render: (r) => <button disabled={Number(r.CAN_CONFIRM) !== 1 || r.CONFIRM_STATUS === "등록 완료" || !submit} onClick={() => {
+          setConfirmingSimulationId(r.ID);
+          edit("비교안 지출 신청 확정", "/budget-simulations/confirm", "POST", expenseFields(r), { projectBudgetId: r.PROJECT_BUDGET_ID, amount: r.EXPECTED_AMOUNT });
+        }}>PENDING 지출로 등록</button> },
       ]} />
     </section>}
     {tab !== "simulation" && (error ? <ErrorState message={error} onRetry={() => reload()} /> : busy ? <LoadingState /> : <DataTable<Row>
@@ -241,6 +277,11 @@ export function BudgetPage({ user }: { user: User }) {
       renderExpandedRow={!["history"].includes(tab) ? renderBudgetDetail : undefined}
     />)}
     {!["overview", "simulation"].includes(tab) && <Pagination page={page} hasNext={data.hasNext} onChange={setPage} />}
-    {form && <EditForm spec={form} onClose={() => setForm(null)} onSaved={() => { setForm(null); reload("저장되었습니다."); }} />}
+    {form && <EditForm spec={form} onClose={() => { setForm(null); setConfirmingSimulationId(null); }} onSaved={() => {
+      if (confirmingSimulationId !== null) {
+        setSimulations((items) => items.map((item) => item.ID === confirmingSimulationId ? { ...item, CONFIRM_STATUS: "등록 완료" } : item));
+      }
+      setForm(null); setConfirmingSimulationId(null); reload("저장되었습니다.");
+    }} />}
   </>;
 }

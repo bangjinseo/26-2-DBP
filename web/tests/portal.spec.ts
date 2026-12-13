@@ -106,7 +106,7 @@ async function mock(page: Page, user: unknown = student) {
       body = { overall: summary, filtered: summary };
     } else if (u.pathname === "/api/budgets") {
       body = {
-        items: [{ PROJECT_BUDGET_ID: 1, BUDGET_CODE: "B-001", BUDGET_NAME: "강연 운영 예산", PROJECT_NAME: "SW중심대학", DEPARTMENT_NAME: "사업단", ITEM_NAME: "학생인건비", CURRENT_AMOUNT: 10000000, APPROVED_EXPENSE: 8000000, BUDGET_BALANCE: 2000000, EXECUTION_RATE: 80, DECISION_STATUS: "NEAR_LIMIT", DISPLAY_STATUS: "OPEN" }],
+        items: [{ PROJECT_BUDGET_ID: 1, BUDGET_CODE: "B-001", BUDGET_NAME: "강연 운영 예산", PROJECT_NAME: "SW중심대학", DEPARTMENT_NAME: "사업단", ITEM_NAME: "학생인건비", CURRENT_AMOUNT: 10000000, SPENDING_LIMIT: 9000000, APPROVED_EXPENSE: 8000000, ADJUSTABLE_BALANCE: 1000000, BUDGET_BALANCE: 2000000, EXECUTION_RATE: 80, DECISION_STATUS: "NEAR_LIMIT", DISPLAY_STATUS: "OPEN" }],
         hasNext: false,
       };
     } else if (u.pathname === "/api/budgets/1/transactions") {
@@ -280,6 +280,15 @@ test("integrated budget and lecture workspaces use the common portal shell", asy
   await expect(page.getByRole("cell", { name: "특강 강사료" })).toBeVisible();
   await page.getByRole("button", { name: "상세 닫기" }).click();
   await expect(page.getByRole("region", { name: "강연 운영 예산 거래 상세" })).toHaveCount(0);
+  await page.getByRole("tab", { name: "집행 시뮬레이션" }).click();
+  await page.getByRole("combobox", { name: "예산", exact: true }).selectOption({ label: "강연 운영 예산" });
+  await page.getByLabel("예상 지출").fill("500000");
+  await page.getByRole("button", { name: "비교안 추가" }).click();
+  await expect(page.getByRole("cell", { name: "₩500,000" }).first()).toBeVisible();
+  await expect(page.getByRole("cell", { name: "한도 임박" })).toBeVisible();
+  await page.getByRole("tab", { name: "예산 수립" }).click();
+  await page.getByRole("tab", { name: "집행 시뮬레이션" }).click();
+  await expect(page.getByRole("cell", { name: "₩500,000" }).first()).toBeVisible();
   await page.getByRole("button", { name: "강연", exact: true }).click();
   await expect(page.getByRole("heading", { name: "강연 관리" })).toBeVisible();
   await expect(page.getByRole("cell", { name: "Oracle 실무 특강" })).toBeVisible();
