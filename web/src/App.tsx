@@ -240,7 +240,7 @@ export function App() {
           로그아웃하시겠습니까?
         </ConfirmDialog>
       </AppLayout>
-          </TableScope.Provider>
+      </TableScope.Provider>
     </UserContext.Provider>
   );
 }

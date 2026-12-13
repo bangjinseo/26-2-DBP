@@ -1,3 +1,4 @@
+import { HelpTooltip } from "./Guidance";
 import { alignment, useColumnLayout, type Sizing } from "./columnLayout";
 import {
   createContext,
@@ -193,14 +194,20 @@ export function PageHeader({
 export function SearchPanel({
   children,
   onSearch,
+  onClear,
+  active,
 }: {
   children: ReactNode;
   onSearch: (e: FormEvent) => void;
+  onClear?: () => void;
+  active?: boolean;
 }) {
   return (
     <form className="search-panel" onSubmit={onSearch}>
       {children}
       <button type="submit">검색</button>
+      {onClear && <button type="button" onClick={onClear}>조건 초기화</button>}
+      {active && <strong className="filter-notice">검색 조건 적용 중</strong>}
     </form>
   );
 }
@@ -209,6 +216,7 @@ export function ActionToolbar({ children }: { children: ReactNode }) {
 }
 export const TableScope = createContext("portal");
 export type Column<T> = Sizing & {
+  help?:string;
   render: (row: T) => ReactNode;
 };
 export function DataTable<T>({
@@ -268,7 +276,7 @@ export function DataTable<T>({
             )}
             {columns.map((c,i) => (
               <th scope="col" key={c.key} data-align={alignment(c)}>
-                {c.header}{layout.handle(i)}
+                {c.header}<HelpTooltip term={c.help??c.header}/>{layout.handle(i)}
               </th>
             ))}
           </tr>
