@@ -7,9 +7,15 @@ import { id, text, date, choice, ensure, optionalText, amount, budgetStatus } fr
 const readPermissions = ["BUDGET_READ", "BUDGET_MANAGE", "EXPENSE_SUBMIT", "EXPENSE_PROCESS"];
 const bindDate = (value, name) => value ? date(value) : null;
 
+// These endpoints expose global data. Professors use the scoped report only.
+function globalBudgetAccess(req, res, next) {
+  ensure(req.user.role !== "PROFESSOR", 403, "담당 사업 예산만 조회할 수 있습니다.");
+  next();
+}
+
 export function budgetsRouter(db) {
   const r = Router();
-  r.use(authenticated(db));
+  r.use(authenticated(db), globalBudgetAccess);
   r.use(permit(...readPermissions));
 
   r.get("/meta", async (req, res) => res.json(await db.transaction(async (c) => ({
@@ -183,7 +189,7 @@ export function budgetsRouter(db) {
 
 export function budgetActionsRouter(db) {
   const r = Router();
-  r.use(["/expenses", "/incomes", "/budget-simulations"], authenticated(db));
+  r.use(["/expenses", "/incomes", "/budget-simulations"], authenticated(db), globalBudgetAccess);
   r.post("/expenses", permit("EXPENSE_SUBMIT"), async (req, res) => {
     const result = await db.transaction((c) => c.execute(
       `BEGIN pbl_workflow.submit_expense(:actor,:budget,:professor,:subject,TO_DATE(:expense_date,'YYYY-MM-DD'),:detail,:amount,:out_id); END;`,
