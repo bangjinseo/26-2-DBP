@@ -371,13 +371,14 @@ function Dialog({
     const d = ref.current;
     if (open && !d?.open) d?.showModal();
     if (!open && d?.open) d.close();
+    return () => { if (d?.open) d.close(); };
   }, [open]);
   return (
     <dialog
       ref={ref}
       className={drawer ? "drawer" : "modal"}
       aria-labelledby={id}
-      onCancel={onClose}
+      onCancel={(event) => { event.preventDefault(); onClose(); }}
     >
       <header>
         <h2 id={id}>{title}</h2>

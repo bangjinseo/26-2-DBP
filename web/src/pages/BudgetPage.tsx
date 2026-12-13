@@ -2,7 +2,7 @@ import { BudgetSummary, Usage, itemTotals } from "../components/BudgetSummary";
 import { won, dateText, labelFor, HelpTooltip } from "../components/Guidance";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import {
-  PageHeader, SearchPanel, ActionToolbar, DataTable, Tabs, Pagination,
+  Modal, PageHeader, SearchPanel, ActionToolbar, DataTable, Tabs, Pagination,
   LoadingState, ErrorState, PermissionGuard, useToast, type User, type Column,
 } from "../components";
 import { request, mutate } from "../api";
@@ -73,10 +73,12 @@ export function BudgetPage({ user }: { user: User }) {
   }, [query, version]);
   useEffect(() => {
     if (!detail) { setTransactions([]); setTransactionSummary({}); setDetailSummary({}); return; }
+    let active=true;
     setDetailBusy(true);
     void request<TransactionResult>(`/budgets/${detail.PROJECT_BUDGET_ID}/transactions?${transactionQuery}`)
-      .then((r) => { setTransactions(r.transactions); setTransactionSummary(r.summary); setDetailSummary(r.budget || {}); })
-      .catch((e) => setError(e.message)).finally(() => setDetailBusy(false));
+      .then((r) => { if(!active)return; setTransactions(r.transactions); setTransactionSummary(r.summary); setDetailSummary(r.budget || {}); })
+      .catch((e) => active && setError(e.message)).finally(() => active && setDetailBusy(false));
+    return ()=>{active=false};
   }, [detail, transactionQuery, version]);
 
   function reload(message?: string) { setVersion((v) => v + 1); setSelected(new Set()); if (message) toast(message); }
@@ -126,16 +128,14 @@ export function BudgetPage({ user }: { user: User }) {
     {key:"status",header:"운영 상태",maxWidth:108,render:r=>labelFor(r.DISPLAY_STATUS)}
   ];
   planningColumns.push({ key: "detail", header: "상세", minWidth:96, maxWidth:110, render: (row) => {
-    const open = detail?.PROJECT_BUDGET_ID === row.PROJECT_BUDGET_ID;
-    return <button aria-expanded={open} aria-controls={`budget-detail-${row.PROJECT_BUDGET_ID}`} onClick={() => toggleDetail(row)}>{open ? "상세 닫기" : "상세 보기"}</button>;
+    return <button aria-haspopup="dialog" onClick={() => toggleDetail(row)}>상세 보기</button>;
   } });
   const overviewColumns: Column<Row>[] = [
     {key:"item",header:"예산항목",minWidth:98,render:r=>value(r,"ITEM_NAME")},
     ...totals,usage,moneyColumn("TOTAL_INCOME","총 수입"),moneyColumn("ACTUAL_PAID","실제 지급"),moneyColumn("ACTUAL_CASH_BALANCE","실제 자금 잔액")
   ];
   overviewColumns.push({ key: "detail", header: "상세", minWidth:96, maxWidth:110, render: (row) => {
-    const open = detail?.PROJECT_BUDGET_ID === row.PROJECT_BUDGET_ID;
-    return <button aria-expanded={open} aria-controls={`budget-detail-${row.PROJECT_BUDGET_ID}`} onClick={() => toggleDetail(row)}>{open ? "상세 닫기" : "거래 보기"}</button>;
+    return <button aria-haspopup="dialog" onClick={() => toggleDetail(row)}>거래 보기</button>;
   } });
   const historyColumns: Column<Row>[] = ["BUDGET_CODE", "BUDGET_NAME", "CHANGE_TYPE", "OLD_AMOUNT", "NEW_AMOUNT", "REASON", "CHANGER_NAME", "CHANGED_AT"].map((key) => ({ key, header: ({ BUDGET_CODE: "예산 코드", BUDGET_NAME: "예산명", CHANGE_TYPE: "변경 유형", OLD_AMOUNT: "변경 전", NEW_AMOUNT: "변경 후", REASON: "사유", CHANGER_NAME: "처리자", CHANGED_AT: "처리일시" } as Record<string, string>)[key], render: (row) => ["OLD_AMOUNT", "NEW_AMOUNT"].includes(key) ? won(row[key]) : key==="CHANGE_TYPE"?labelFor(row[key]):key==="CHANGED_AT"?dateText(row[key],true):value(row, key) }));
   const columns = tab === "overview" ? overviewColumns : tab === "history" ? historyColumns : planningColumns;
@@ -164,8 +164,8 @@ export function BudgetPage({ user }: { user: User }) {
   function renderBudgetDetail(row: Row) {
     const cash = Object.keys(detailSummary).length ? detailSummary : row;
     const detailName = String(row.BUDGET_NAME ?? row.ITEM_NAME ?? "예산");
-    return <section id={`budget-detail-${row.PROJECT_BUDGET_ID}`} className="inline-budget-detail" aria-label={`${detailName} 거래 상세`}>
-      <h2>{detailName} 상세</h2>
+    return <section id={`budget-detail-${row.PROJECT_BUDGET_ID}`} className="budget-dialog" aria-label={`${detailName} 거래 상세`}>
+
       <dl className="detail-grid budget-detail-summary">
         <dt>배정 예산</dt><dd>{won(cash.CURRENT_AMOUNT)}</dd>
         <dt>승인 지출</dt><dd>{won(cash.APPROVED_EXPENSE)}</dd>
@@ -283,10 +283,9 @@ export function BudgetPage({ user }: { user: User }) {
       caption={descriptions[tab]} rows={data.items} columns={columns} rowKey={(r) => String(r.PROJECT_BUDGET_ID ?? r.CHANGE_HISTORY_ID)}
       selectedKeys={!["overview", "history"].includes(tab) ? selected : undefined}
       onSelectionChange={!["overview", "history"].includes(tab) ? setSelected : undefined}
-      expandedKey={detail ? String(detail.PROJECT_BUDGET_ID) : null}
-      renderExpandedRow={!["history"].includes(tab) ? renderBudgetDetail : undefined}
     />)}
     {!["overview", "simulation"].includes(tab) && <Pagination page={page} hasNext={data.hasNext} onChange={setPage} />}
+    {detail && <Modal open title={`${detail.BUDGET_NAME ?? detail.ITEM_NAME} 상세`} onClose={()=>setDetail(null)}>{renderBudgetDetail(detail)}</Modal>}
     {form && <EditForm spec={form} onClose={() => { setForm(null); setConfirmingSimulationId(null); }} onSaved={() => {
       if (confirmingSimulationId !== null) {
         setSimulations((items) => items.map((item) => item.ID === confirmingSimulationId ? { ...item, CONFIRM_STATUS: "등록 완료" } : item));
