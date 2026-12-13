@@ -97,9 +97,9 @@ export function BudgetPage({ user }: { user: User }) {
   ];
   const expenseFields = (simulation?: Row): Field[] => [
     { name: "projectBudgetId", label: "예산", type: "number", value: fieldValue(simulation?.PROJECT_BUDGET_ID ?? detail?.PROJECT_BUDGET_ID ?? one?.PROJECT_BUDGET_ID), options: option(data.items, "PROJECT_BUDGET_ID", "BUDGET_NAME") },
-    { name: "professorId", label: "지출 교수", type: "number", options: option(meta.professors, "PROFESSOR_ID", "NAME") },
+    { name: "professorId", label: "담당 교수", type: "number", options: option(meta.professors, "PROFESSOR_ID", "NAME") },
     { name: "subjectId", label: "지출 세목", type: "number", options: option(meta.subjects, "EXPENSE_SUBJECT_ID", "SUBJECT_NAME") },
-    { name: "expenseDate", label: "지출일", type: "date", value: new Date().toISOString().slice(0, 10) },
+    { name: "expenseDate", label: "지출일", type: "date", value: new Date().toLocaleDateString("sv-SE") },
     { name: "detail", label: simulation ? "확정 지출 내용" : "지출 내용", maxLength: 200 },
     { name: "amount", label: "금액", type: "number", min: 0, value: simulation?.EXPECTED_AMOUNT ?? undefined },
   ];

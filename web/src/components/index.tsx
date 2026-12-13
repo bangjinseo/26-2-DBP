@@ -4,7 +4,7 @@ import {
   createContext,
   Fragment,
   useContext,
-  useEffect,
+  useEffect, useLayoutEffect,
   useId,
   useRef,
   useState,
@@ -367,7 +367,7 @@ function Dialog({
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const id = useId();
-  useEffect(() => {
+  useLayoutEffect(() => {
     const d = ref.current;
     if (open && !d?.open) d?.showModal();
     if (!open && d?.open) d.close();

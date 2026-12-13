@@ -310,7 +310,12 @@ export function budgetActionsRouter(db) {
   });
   r.post("/expenses/:id/:action", permit("EXPENSE_PROCESS"), async (req, res, next) => {
     if (!["approve", "reject"].includes(req.params.action)) return next();
-    await db.transaction((c) => c.execute("BEGIN pbl_workflow.process_expense(:actor,:expense,:action,:reason); END;", {
+    await db.transaction((c) => c.execute(`BEGIN
+         pbl_workflow.process_expense(:actor,:expense,:action,:reason);
+         IF :action='APPROVED' THEN
+           budget_cashflow_workflow.update_expense_payment(:actor,:expense,'UNPAID',NULL,'승인 후 지급 대기');
+         END IF;
+       END;`, {
       actor: req.user.userId, expense: id(req.params.id), action: req.params.action === "approve" ? "APPROVED" : "REJECTED", reason: text(req.body.reason, "처리 사유"),
     }));
     res.json({ message: "지출이 처리되었습니다." });

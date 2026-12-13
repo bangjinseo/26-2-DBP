@@ -76,44 +76,67 @@ export function formValues(form: HTMLFormElement, fields: Field[]) {
 export function EditForm({
   spec,
   onClose,
-  onSaved, embedded, onBusy, children,
+  onSaved,
+  embedded,
+  onBusy,
+  children,
 }: {
   spec: FormSpec;
   onClose: () => void;
-  onSaved: (result: Record<string,number>) => void;
-  embedded?: boolean; onBusy?: (busy:boolean)=>void; children?: React.ReactNode;
+  onSaved: (result: Record<string, number>) => void;
+  embedded?: boolean;
+  onBusy?: (busy: boolean) => void;
+  children?: React.ReactNode;
 }) {
   const [busy, setBusy] = useState(false),
     [error, setError] = useState("");
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if(busy)return;
+    if (busy) return;
     const data = { ...formValues(e.currentTarget, spec.fields), ...spec.extra };
-    setBusy(true); onBusy?.(true);
+    setBusy(true);
+    onBusy?.(true);
     setError("");
     try {
-      const result=await mutate<Record<string,number>>(spec.path, spec.method, data);
+      const result = await mutate<Record<string, number>>(
+        spec.path,
+        spec.method,
+        data,
+      );
       onSaved(result);
     } catch (e) {
       setError((e as Error).message);
     } finally {
-      setBusy(false); onBusy?.(false);
+      setBusy(false);
+      onBusy?.(false);
     }
   }
   const form = (
-      <form className="form-stack" onSubmit={submit}>
-        <Fields fields={spec.fields} />
-        {children}
-        {error && <ErrorState message={error} />}
-        <footer>
-          <button type="button" disabled={busy} onClick={onClose}>
-            취소
-          </button>
-          <button type="submit" disabled={busy}>
-            {busy ? "저장 중" : "저장"}
-          </button>
-        </footer>
-      </form>
+    <form className="form-stack" onSubmit={submit}>
+      <Fields fields={spec.fields} />
+      {children}
+      {error && <ErrorState message={error} />}
+      <footer>
+        <button type="button" disabled={busy} onClick={onClose}>
+          취소
+        </button>
+        <button type="submit" disabled={busy}>
+          {busy ? "저장 중" : "저장"}
+        </button>
+      </footer>
+    </form>
   );
-  return embedded ? form : <Modal open title={spec.title} onClose={()=>{if(!busy)onClose()}}>{form}</Modal>;
+  return embedded ? (
+    form
+  ) : (
+    <Modal
+      open
+      title={spec.title}
+      onClose={() => {
+        if (!busy) onClose();
+      }}
+    >
+      {form}
+    </Modal>
+  );
 }
