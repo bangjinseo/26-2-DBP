@@ -1,6 +1,11 @@
 -- Additive program structure for unified program operations.
 -- Apply after sql/15_lecture_request.sql. Existing program and lecture rows remain intact.
+WHENEVER SQLERROR EXIT SQL.SQLCODE ROLLBACK
+
 DECLARE
+  n NUMBER;
+  next_program NUMBER;
+
   PROCEDURE add_column(p_name VARCHAR2,p_stmt VARCHAR2) IS
     n NUMBER;
   BEGIN
@@ -13,8 +18,6 @@ DECLARE
     SELECT COUNT(*) INTO n FROM user_constraints WHERE constraint_name=p_name;
     IF n=0 THEN EXECUTE IMMEDIATE p_stmt; END IF;
   END;
-  n NUMBER;
-  next_program NUMBER;
 BEGIN
   add_column('PROGRAM_CATEGORY_CODE','ALTER TABLE program ADD program_category_code VARCHAR2(30 CHAR)');
   add_column('OPERATING_FORM','ALTER TABLE program ADD operating_form VARCHAR2(12 CHAR) DEFAULT ''SINGLE''');
@@ -41,7 +44,8 @@ BEGIN
   END IF;
   add_constraint('FK_PROGRAM_CATEGORY',q'~ALTER TABLE program ADD CONSTRAINT fk_program_category FOREIGN KEY(program_category_code) REFERENCES program_type(category_code)~');
 
-  MERGE INTO program_type t USING (
+  -- PROGRAM_TYPE may have been created by this block.
+  EXECUTE IMMEDIATE q'~MERGE INTO program_type t USING (
     SELECT 'CAPSTONE' category_code,'캡스톤디자인' category_name,10 sort_order FROM dual UNION ALL
     SELECT 'LECTURE_EDU','강연·교육',20 FROM dual UNION ALL
     SELECT 'CONTEST','경진대회·공모전',30 FROM dual UNION ALL
@@ -50,7 +54,7 @@ BEGIN
     SELECT 'OVERSEAS','해외연수',60 FROM dual UNION ALL
     SELECT 'OTHER','기타',70 FROM dual
   ) s ON (t.category_code=s.category_code)
-  WHEN NOT MATCHED THEN INSERT(category_code,category_name,sort_order) VALUES(s.category_code,s.category_name,s.sort_order);
+  WHEN NOT MATCHED THEN INSERT(category_code,category_name,sort_order) VALUES(s.category_code,s.category_name,s.sort_order)~';
 
   SELECT COUNT(*) INTO n FROM user_sequences WHERE sequence_name='PROGRAM_SEQ';
   IF n=0 THEN
@@ -58,12 +62,6 @@ BEGIN
     EXECUTE IMMEDIATE 'CREATE SEQUENCE program_seq START WITH '||TO_CHAR(next_program)||' INCREMENT BY 1 NOCACHE';
   END IF;
 
-  -- Preserve existing validation, while allowing an independent request to omit program_id.
-  FOR c IN (SELECT constraint_name FROM user_constraints
-             WHERE table_name='LECTURE_REQUEST' AND constraint_type='C'
-               AND INSTR(UPPER(search_condition_vc),'PROGRAM_ID IS NOT NULL')>0) LOOP
-    EXECUTE IMMEDIATE 'ALTER TABLE lecture_request DROP CONSTRAINT '||DBMS_ASSERT.SIMPLE_SQL_NAME(c.constraint_name);
-  END LOOP;
   SELECT COUNT(*) INTO n FROM user_tab_columns WHERE table_name='LECTURE_REQUEST' AND column_name='OPERATING_MODE';
   IF n=0 THEN
     EXECUTE IMMEDIATE 'ALTER TABLE lecture_request ADD operating_mode VARCHAR2(12 CHAR) DEFAULT ''EXISTING'' NOT NULL';
@@ -77,14 +75,32 @@ BEGIN
   SELECT COUNT(*) INTO n FROM user_constraints WHERE constraint_name='FK_LR_PROGRAM_CATEGORY';
   IF n=0 THEN EXECUTE IMMEDIATE 'ALTER TABLE lecture_request ADD CONSTRAINT fk_lr_program_category FOREIGN KEY(program_category_code) REFERENCES program_type(category_code)'; END IF;
   SELECT COUNT(*) INTO n FROM user_constraints WHERE constraint_name='CK_LR_SUBMITTED_FIELDS';
-  IF n=0 THEN EXECUTE IMMEDIATE q'~ALTER TABLE lecture_request ADD CONSTRAINT ck_lr_submitted_fields CHECK(
-    ((operating_mode='EXISTING' AND program_category_code IS NULL AND (program_id IS NOT NULL OR status IN ('DRAFT','CANCELLED'))) OR
-     (operating_mode='INDEPENDENT' AND program_category_code IS NOT NULL AND
-       ((status='APPROVED' AND program_id IS NOT NULL) OR (status<>'APPROVED' AND program_id IS NULL))))
-    AND (status IN ('DRAFT','CANCELLED') OR
-      (lecturer_name IS NOT NULL AND description IS NOT NULL AND start_at IS NOT NULL AND end_at IS NOT NULL
-       AND location IS NOT NULL AND capacity IS NOT NULL AND submitted_at IS NOT NULL
-       AND (requested_amount=0 OR (project_budget_id IS NOT NULL AND budget_purpose IS NOT NULL))))~'; END IF;
+  IF n=0 THEN
+    EXECUTE IMMEDIATE q'~ALTER TABLE lecture_request ADD CONSTRAINT ck_lr_submitted_fields CHECK (
+      (
+        (operating_mode='EXISTING' AND program_category_code IS NULL
+          AND (program_id IS NOT NULL OR status IN ('DRAFT','CANCELLED')))
+        OR (operating_mode='INDEPENDENT' AND program_category_code IS NOT NULL
+          AND ((status='APPROVED' AND program_id IS NOT NULL)
+            OR (status<>'APPROVED' AND program_id IS NULL)))
+      )
+      AND (
+        status IN ('DRAFT','CANCELLED')
+        OR (lecturer_name IS NOT NULL AND description IS NOT NULL AND start_at IS NOT NULL AND end_at IS NOT NULL
+          AND location IS NOT NULL AND capacity IS NOT NULL AND submitted_at IS NOT NULL
+          AND (requested_amount=0 OR (project_budget_id IS NOT NULL AND budget_purpose IS NOT NULL)))
+      )
+    )~';
+  END IF;
+
+  -- Replace the 15.sql submission check only after its replacement is enabled.
+  FOR c IN (SELECT constraint_name FROM user_constraints
+             WHERE table_name='LECTURE_REQUEST' AND constraint_type='C'
+               AND constraint_name<>'CK_LR_SUBMITTED_FIELDS'
+               AND INSTR(UPPER(search_condition_vc),'PROGRAM_ID IS NOT NULL')>0
+               AND INSTR(UPPER(search_condition_vc),'LECTURER_NAME IS NOT NULL')>0) LOOP
+    EXECUTE IMMEDIATE 'ALTER TABLE lecture_request DROP CONSTRAINT '||DBMS_ASSERT.SIMPLE_SQL_NAME(c.constraint_name);
+  END LOOP;
 END;
 /
 COMMIT;
