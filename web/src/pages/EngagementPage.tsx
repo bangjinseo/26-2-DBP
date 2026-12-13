@@ -61,7 +61,7 @@ const fieldValue = (v: Row[string] | undefined) => v ?? undefined;
 const options = (rows: Row[], id: string, label: string) => rows.map((r) => ({ value: String(r[id]), label: String(r[label]) }));
 const reason: Field = { name: "reason", label: "처리 사유", multiline: true, maxLength: 500 };
 
-export function EngagementPage({ pageId, user }: { pageId: string; user: User }) {
+export function EngagementPage({ pageId, user, programId }: { pageId: string; user: User; programId?: number }) {
   const [page, setPage] = useState(1), [q, setQ] = useState(""), [status, setStatus] = useState(""), [query, setQuery] = useState(""), [version, setVersion] = useState(0);
   const [month, setMonth] = useState(() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`; });
   const [monthlySummary, setMonthlySummary] = useState<Row | null>(null);
@@ -77,16 +77,17 @@ export function EngagementPage({ pageId, user }: { pageId: string; user: User })
     const dates = pageId === "lectures" && /^\d{4}-\d{2}$/.test(month)
       ? (() => { const [year, m] = month.split("-").map(Number); const end = new Date(year, m, 0).getDate(); return `from=${month}-01&to=${month}-${String(end).padStart(2, "0")}`; })()
       : "";
-    const listQuery = [query, dates].filter(Boolean).join("&");
+    const scope = programId ? `programId=${programId}` : "";
+    const listQuery = [query, dates, scope].filter(Boolean).join("&");
     const load = pageId === "lectures"
       ? Promise.all([
           request<List>(`${path}?page=${page}&${listQuery}`),
-          request<{ summary: Row }>(`/lectures/summary?${dates}`),
+          request<{ summary: Row }>(`/lectures/summary?${[dates, scope].filter(Boolean).join("&")}`),
         ]).then(([list, result]) => { if (live) { setData(list); setMonthlySummary(result.summary); } })
-      : request<List>(`${path}?page=${page}&${query}`).then((r) => { if (live) setData(r); });
+      : request<List>(`${path}?page=${page}&${[query, scope].filter(Boolean).join("&")}`).then((r) => { if (live) setData(r); });
     load.catch((e) => live && setError(e.message)).finally(() => live && setBusy(false));
     return () => { live = false; };
-  }, [path, page, query, version, month, pageId]);
+  }, [path, page, query, version, month, pageId, programId]);
   useEffect(() => {
     if (user.permissions.includes("LECTURE_MANAGE")) void request<Options>("/lectures/options").then(setLectureOptions).catch(() => {});
   }, [user]);

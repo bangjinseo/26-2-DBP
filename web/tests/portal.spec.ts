@@ -122,6 +122,16 @@ async function mock(page: Page, user: unknown = student) {
       };
     } else if (u.pathname === "/api/lectures/options") {
       body = { programs: [], mileageStandards: [], professors: [] };
+    } else if (u.pathname === "/api/programs/types") {
+      body = { items: [
+        { CATEGORY_CODE: "CAPSTONE", CATEGORY_NAME: "캡스톤디자인" },
+        { CATEGORY_CODE: "LECTURE_EDU", CATEGORY_NAME: "강연·교육" },
+        { CATEGORY_CODE: "CONTEST", CATEGORY_NAME: "경진대회·공모전" },
+        { CATEGORY_CODE: "STARTUP", CATEGORY_NAME: "창업" },
+        { CATEGORY_CODE: "ASSESSMENT", CATEGORY_NAME: "자격·역량 평가" },
+        { CATEGORY_CODE: "OVERSEAS", CATEGORY_NAME: "해외연수" },
+        { CATEGORY_CODE: "OTHER", CATEGORY_NAME: "기타" },
+      ] };
     } else if (route.request().method() !== "GET") {
       body = { message: "처리되었습니다." };
     }
@@ -418,7 +428,9 @@ test("integrated budget and lecture workspaces use the common portal shell", asy
   await page.getByRole("tab", { name: "예산 수립" }).click();
   await page.getByRole("tab", { name: "집행 시뮬레이션" }).click();
   await expect(page.getByRole("cell", { name: "500,000원" }).first()).toBeVisible();
-  await page.getByRole("button", { name: "강연", exact: true }).click();
+  await page.getByRole("button", { name: "프로그램 관리", exact: true }).click();
+  await page.getByRole("tab", { name: "강연·교육", exact: true }).click();
+  await page.getByRole("tab", { name: "강연 목록", exact: true }).click();
   await expect(page.getByRole("heading", { name: "강연 관리" })).toBeVisible();
   await expect(page.getByRole("cell", { name: "Oracle 실무 특강" })).toBeVisible();
   await expect(page.locator("iframe")).toHaveCount(0);
@@ -449,7 +461,7 @@ test("program operations uses Korean labels for codes and survey detail columns"
   }));
 
   await page.goto("/");
-  await page.getByRole("button", { name: "프로그램", exact: true }).click();
+  await page.getByRole("button", { name: "프로그램 관리", exact: true }).click();
   await expect(page.getByRole("cell", { name: "프로젝트", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "마일리지", exact: true }).click();
   await expect(page.getByRole("cell", { name: "반려", exact: true })).toBeVisible();
@@ -476,6 +488,47 @@ test("program operations uses Korean labels for codes and survey detail columns"
   await expect(detail.getByRole("columnheader").filter({ hasText: /^응답 수$/ })).toBeVisible();
   await expect(detail.getByRole("cell", { name: "4.5", exact: true })).toBeVisible();
 });
+
+test("program management filters by category and manages activities in the detail drawer", async ({ page }) => {
+  await mock(page, master);
+  const program = {
+    PROGRAM_ID: 41, PROGRAM_NAME: "AI 역량 강화", PROGRAM_TYPE: "EDUCATION", PROGRAM_CATEGORY_CODE: "CAPSTONE",
+    PROGRAM_CATEGORY: "캡스톤디자인", OPERATING_FORM: "COMPOSITE", OPERATING_START_DATE: "2026-03-01",
+    OPERATING_END_DATE: "2026-12-31", PROGRAM_STATUS: "ONGOING", HOST_ORG: "SW사업단", ACTIVITY_COUNT: 1,
+    LECTURE_COUNT: 1, PARTICIPANT_COUNT: 12,
+  };
+  let created: Record<string, unknown> | null = null;
+  await page.route("**/api/programs?**", (route) => route.fulfill({ json: { items: [program], hasNext: false } }));
+  await page.route("**/api/programs/41", (route) => route.fulfill({ json: {
+    program,
+    activities: [{ PROGRAM_ID: 42, PROGRAM_NAME: "AI 특강", PROGRAM_CATEGORY: "강연·교육", OPERATING_START_DATE: "2026-04-01", OPERATING_END_DATE: "2026-04-10", PROGRAM_STATUS: "COMPLETED", LECTURE_COUNT: 1 }],
+    lectures: [],
+  } }));
+  await page.route("**/api/programs/41/activities", async (route) => {
+    created = route.request().postDataJSON();
+    await route.fulfill({ status: 201, json: { activityId: 43 } });
+  });
+
+  await page.goto("/");
+  await page.getByRole("button", { name: "프로그램 관리", exact: true }).click();
+  await page.getByRole("tab", { name: "캡스톤디자인", exact: true }).click();
+  await expect(page.getByRole("cell", { name: "AI 역량 강화", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "상세 보기", exact: true }).click();
+  const detail = page.getByRole("dialog", { name: "AI 역량 강화" });
+  await expect(detail.getByText("복합 프로그램", { exact: true })).toBeVisible();
+  await detail.getByRole("tab", { name: "세부 활동 (1)" }).click();
+  await expect(detail.getByRole("cell", { name: "AI 특강", exact: true })).toBeVisible();
+  await detail.getByRole("button", { name: "세부 활동 추가", exact: true }).click();
+  const form = page.getByRole("dialog", { name: "세부 활동 추가" });
+  await form.getByLabel("세부 활동명").fill("국내 사전 교육");
+  await form.getByLabel("활동 유형").selectOption("LECTURE_EDU");
+  await form.locator('input[name="startDate"]').fill("2026-05-01");
+  await form.locator('input[name="endDate"]').fill("2026-05-03");
+  await form.getByRole("button", { name: "저장", exact: true }).click();
+  await expect.poll(() => created).toMatchObject({ programName: "국내 사전 교육", categoryCode: "LECTURE_EDU" });
+  await expect(page.getByText("세부 활동을 추가했습니다.")).toBeVisible();
+});
+
 test("mobile budget table and modal detail stay inside the viewport", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await mock(page, master);

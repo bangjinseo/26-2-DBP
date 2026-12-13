@@ -1,11 +1,17 @@
 import { Router } from "express";
 import QRCode from "qrcode";
-import { rows, one, outNumber } from "../db.mjs";
+import { rows, one, outNumber, audit } from "../db.mjs";
 import { authenticated, optionalAuthenticated, permit, master } from "../security.mjs";
 import { paging, pageResult } from "../validation.mjs";
 import { id, text, date, choice, ensure, optionalText, timestamp, token, tokenHash, csv, csvText } from "./operations-common.mjs";
 
 const readPermissions = ["LECTURE_READ", "LECTURE_MANAGE", "LECTURE_ATTENDANCE_CONFIRM"];
+
+async function programCategory(c, value) {
+  const code = text(value, "프로그램 유형", 30).toUpperCase();
+  ensure(await one(c, "SELECT category_code FROM program_type WHERE category_code=:code AND is_active='Y'", { code }), 400, "사용할 수 없는 프로그램 유형입니다.");
+  return code;
+}
 
 async function lectureReader(c, user, lectureId) {
   const allowed = await one(c,
@@ -97,22 +103,157 @@ export function lecturesRouter(db) {
 
   r.get("/programs", permit("PROGRAM_READ", ...readPermissions), async (req, res) => {
     const q = optionalText(req.query.q, 100);
+    const category = optionalText(req.query.category, 30);
+    const form = req.query.form ? choice(req.query.form, ["SINGLE", "COMPOSITE"]) : null;
+    const status = req.query.status ? choice(req.query.status, ["PLANNED", "ONGOING", "COMPLETED", "CANCELLED"]) : null;
+    const year = req.query.year ? id(req.query.year) : null;
+    const month = req.query.month ? Number(choice(String(req.query.month), Array.from({ length: 12 }, (_, i) => String(i + 1)))) : null;
     res.json(await db.transaction(async (c) => pageResult(await rows(c,
-      `SELECT program_id,detail_program_name program_name,program_date,program_type,host_org
-         FROM program
-        WHERE (:q IS NULL OR UPPER(detail_program_name) LIKE :like_q)
-        ORDER BY program_date DESC,program_id DESC
+      `SELECT p.program_id,p.detail_program_name program_name,p.program_type,p.program_category_code,
+              t.category_name program_category,p.operating_form,NVL(p.operating_start_date,p.program_date) operating_start_date,
+              NVL(p.operating_end_date,p.program_date) operating_end_date,
+              p.program_status,p.host_org,p.manager_name,p.description,p.parent_program_id,
+              (SELECT COUNT(*) FROM program child WHERE child.parent_program_id=p.program_id) activity_count,
+              (SELECT COUNT(*) FROM lecture_event e WHERE e.program_id=p.program_id OR e.program_id IN
+                 (SELECT child.program_id FROM program child WHERE child.parent_program_id=p.program_id)) lecture_count,
+              (SELECT COUNT(*) FROM lecture_registration r JOIN lecture_event e ON e.lecture_id=r.lecture_id
+                WHERE (e.program_id=p.program_id OR e.program_id IN
+                  (SELECT child.program_id FROM program child WHERE child.parent_program_id=p.program_id))
+                  AND r.status='REGISTERED') participant_count
+         FROM program p LEFT JOIN program_type t ON t.category_code=p.program_category_code
+        WHERE p.parent_program_id IS NULL
+          AND (:q IS NULL OR UPPER(p.detail_program_name) LIKE :like_q)
+          AND (:category IS NULL OR p.program_category_code=:category)
+          AND (:form IS NULL OR p.operating_form=:form)
+          AND (:status IS NULL OR p.program_status=:status)
+          AND (:year IS NULL OR EXTRACT(YEAR FROM NVL(p.operating_start_date,p.program_date))=:year)
+          AND (:month IS NULL OR EXTRACT(MONTH FROM NVL(p.operating_start_date,p.program_date))=:month)
+        ORDER BY NVL(p.operating_start_date,p.program_date) DESC,p.program_id DESC
         OFFSET :offset ROWS FETCH NEXT :limit ROWS ONLY`,
-      { q, like_q: `%${(q || "").toUpperCase()}%`, ...paging(req.query) },
+      { q, like_q: `%${(q || "").toUpperCase()}%`, category, form, status, year, month, ...paging(req.query) },
     ))));
+  });
+
+  r.get("/programs/types", permit("PROGRAM_READ", ...readPermissions), async (req, res) => {
+    res.json({ items: await db.transaction((c) => rows(c,
+      "SELECT category_code,category_name,is_active,sort_order FROM program_type WHERE is_active='Y' ORDER BY sort_order,category_code")) });
+  });
+
+  r.get("/programs/:id", permit("PROGRAM_READ", ...readPermissions), async (req, res) => {
+    const programId = id(req.params.id);
+    res.json(await db.transaction(async (c) => {
+      const program = await one(c,
+        `SELECT p.program_id,p.program_type,p.detail_program_name program_name,p.program_date,p.host_org,p.program_category_code,
+                p.operating_form,NVL(p.operating_start_date,p.program_date) operating_start_date,
+                NVL(p.operating_end_date,p.program_date) operating_end_date,p.manager_name,p.description,
+                p.program_status,p.parent_program_id,t.category_name program_category FROM program p
+          LEFT JOIN program_type t ON t.category_code=p.program_category_code WHERE p.program_id=:program`,
+        { program: programId });
+      ensure(program, 404, "프로그램이 없습니다.");
+      const activities = await rows(c,
+        `SELECT p.program_id,p.detail_program_name program_name,p.program_type,p.program_category_code,
+                t.category_name program_category,NVL(p.operating_start_date,p.program_date) operating_start_date,
+                NVL(p.operating_end_date,p.program_date) operating_end_date,p.program_status,
+                p.host_org,p.manager_name,
+                (SELECT COUNT(*) FROM lecture_event e WHERE e.program_id=p.program_id) lecture_count
+           FROM program p LEFT JOIN program_type t ON t.category_code=p.program_category_code
+          WHERE p.parent_program_id=:program ORDER BY NVL(p.operating_start_date,p.program_date),p.program_id`,
+        { program: programId });
+      const lectures = await rows(c,
+        `SELECT v.* FROM v_lecture_admin v JOIN program p ON p.program_id=v.program_id
+          WHERE p.program_id=:program OR p.parent_program_id=:program
+          ORDER BY v.lecture_start_at DESC,v.lecture_id DESC`,
+        { program: programId });
+      return { program, activities, lectures };
+    }));
+  });
+
+  r.post("/programs", permit("LECTURE_MANAGE"), async (req, res) => {
+    const form = choice(req.body.operatingForm || "SINGLE", ["SINGLE", "COMPOSITE"]);
+    const start = date(req.body.startDate, "운영 시작일");
+    const end = date(req.body.endDate, "운영 종료일");
+    ensure(start <= end, 400, "종료일은 시작일 이후여야 합니다.");
+    const name = text(req.body.programName, "프로그램명", 100);
+    const status = choice(req.body.status || "PLANNED", ["PLANNED", "ONGOING", "COMPLETED", "CANCELLED"]);
+    const idOut = await db.transaction(async (c) => {
+      const category = await programCategory(c, req.body.categoryCode);
+      const result = await c.execute(`INSERT INTO program(program_id,program_type,detail_program_name,program_date,host_org,
+        program_category_code,operating_form,operating_start_date,operating_end_date,manager_name,description,program_status)
+        VALUES(program_seq.NEXTVAL,:legacyType,:name,TO_DATE(:startDate,'YYYY-MM-DD'),:host,:category,:form,
+          TO_DATE(:startDate,'YYYY-MM-DD'),TO_DATE(:endDate,'YYYY-MM-DD'),:manager,:description,:status)
+        RETURNING program_id INTO :out_id`, {
+        legacyType: category, name, startDate: start, host: optionalText(req.body.hostOrg, 100), category, form,
+        endDate: end, manager: optionalText(req.body.managerName, 100), description: optionalText(req.body.description, 2000), status,
+        out_id: outNumber(),
+      });
+      const programId = result.outBinds.out_id;
+      await audit(c, req.user.userId, "PROGRAM", programId, "CREATE", null, name, "Program created");
+      return programId;
+    });
+    res.status(201).json({ programId: idOut });
+  });
+
+  r.patch("/programs/:id", permit("LECTURE_MANAGE"), async (req, res) => {
+    const programId = id(req.params.id);
+    const form = choice(req.body.operatingForm, ["SINGLE", "COMPOSITE"]);
+    const start = date(req.body.startDate, "운영 시작일"), end = date(req.body.endDate, "운영 종료일");
+    ensure(start <= end, 400, "종료일은 시작일 이후여야 합니다.");
+    const status = choice(req.body.status, ["PLANNED", "ONGOING", "COMPLETED", "CANCELLED"]);
+    const name = text(req.body.programName, "프로그램명", 100);
+    await db.transaction(async (c) => {
+      const category = await programCategory(c, req.body.categoryCode);
+      const current = await one(c, "SELECT detail_program_name,operating_form FROM program WHERE program_id=:program AND parent_program_id IS NULL FOR UPDATE", { program: programId });
+      ensure(current, 404, "상위 프로그램을 찾을 수 없습니다.");
+      const activityCount = await one(c, "SELECT COUNT(*) activity_count FROM program WHERE parent_program_id=:program", { program: programId });
+      ensure(form === "COMPOSITE" || Number(activityCount.ACTIVITY_COUNT) === 0, 409, "세부 활동이 있는 프로그램은 복합 형태를 유지해야 합니다.");
+      await c.execute(`UPDATE program SET program_type=:legacyType,detail_program_name=:name,program_date=TO_DATE(:startDate,'YYYY-MM-DD'),
+        host_org=:host,program_category_code=:category,operating_form=:form,operating_start_date=TO_DATE(:startDate,'YYYY-MM-DD'),
+        operating_end_date=TO_DATE(:endDate,'YYYY-MM-DD'),manager_name=:manager,description=:description,program_status=:status
+        WHERE program_id=:program`, {
+        legacyType: category, name, startDate: start, host: optionalText(req.body.hostOrg, 100), category, form,
+        endDate: end, manager: optionalText(req.body.managerName, 100), description: optionalText(req.body.description, 2000), status, program: programId,
+      });
+      await audit(c, req.user.userId, "PROGRAM", programId, "UPDATE", current.DETAIL_PROGRAM_NAME, name, "Program updated");
+    });
+    res.json({ message: "프로그램을 수정했습니다." });
+  });
+
+  r.post("/programs/:id/activities", permit("LECTURE_MANAGE"), async (req, res) => {
+    const parentId = id(req.params.id);
+    const start = date(req.body.startDate, "활동 시작일"), end = date(req.body.endDate, "활동 종료일");
+    ensure(start <= end, 400, "종료일은 시작일 이후여야 합니다.");
+    const name = text(req.body.programName, "활동명", 100);
+    const result = await db.transaction(async (c) => {
+      const category = await programCategory(c, req.body.categoryCode);
+      const parent = await one(c, "SELECT program_id,operating_form FROM program WHERE program_id=:program AND parent_program_id IS NULL FOR UPDATE", { program: parentId });
+      ensure(parent, 404, "상위 프로그램을 찾을 수 없습니다.");
+      const out = await c.execute(`INSERT INTO program(program_id,program_type,detail_program_name,program_date,host_org,
+        program_category_code,operating_form,operating_start_date,operating_end_date,manager_name,description,program_status,parent_program_id)
+        VALUES(program_seq.NEXTVAL,:legacyType,:name,TO_DATE(:startDate,'YYYY-MM-DD'),:host,:category,'SINGLE',
+          TO_DATE(:startDate,'YYYY-MM-DD'),TO_DATE(:endDate,'YYYY-MM-DD'),:manager,:description,:status,:parent)
+        RETURNING program_id INTO :out_id`, {
+        legacyType: category, name, startDate: start, host: optionalText(req.body.hostOrg, 100), category,
+        endDate: end, manager: optionalText(req.body.managerName, 100), description: optionalText(req.body.description, 2000),
+        status: choice(req.body.status || "PLANNED", ["PLANNED", "ONGOING", "COMPLETED", "CANCELLED"]), parent: parentId,
+        out_id: outNumber(),
+      });
+      await c.execute("UPDATE program SET operating_form='COMPOSITE' WHERE program_id=:parent", { parent: parentId });
+      if (parent.OPERATING_FORM !== "COMPOSITE")
+        await audit(c, req.user.userId, "PROGRAM", parentId, "UPDATE", parent.OPERATING_FORM, "COMPOSITE", "Program activity added");
+      await audit(c, req.user.userId, "PROGRAM_ACTIVITY", out.outBinds.out_id, "CREATE", null, name, "Program activity created");
+      return out.outBinds.out_id;
+    });
+    res.status(201).json({ activityId: result });
   });
 
   r.get("/lectures", permit(...readPermissions), async (req, res) => {
     const q = optionalText(req.query.q, 100);
     const status = req.query.status ? choice(req.query.status, ["DRAFT", "RECRUITING", "ATTENDANCE", "COMPLETED", "CANCELLED"]) : null;
+    const program = req.query.programId ? id(req.query.programId) : null;
     res.json(await db.transaction(async (c) => pageResult(await rows(c,
       `SELECT v.* FROM v_lecture_admin v
         WHERE (:status IS NULL OR v.status=:status)
+          AND (:program IS NULL OR EXISTS(SELECT 1 FROM program p WHERE p.program_id=v.program_id AND (p.program_id=:program OR p.parent_program_id=:program)))
           AND (:from_date IS NULL OR v.lecture_start_at>=TO_TIMESTAMP(:from_date,'YYYY-MM-DD'))
           AND (:to_date IS NULL OR v.lecture_start_at<TO_TIMESTAMP(:to_date,'YYYY-MM-DD')+INTERVAL '1' DAY)
           AND (:q IS NULL OR UPPER(v.title) LIKE :like_q OR UPPER(v.lecturer_name) LIKE :like_q OR UPPER(v.location) LIKE :like_q)
@@ -121,7 +262,7 @@ export function lecturesRouter(db) {
                           WHERE e.lecture_id=v.lecture_id AND pu.user_id=:actor))
         ORDER BY v.lecture_start_at
         OFFSET :offset ROWS FETCH NEXT :limit ROWS ONLY`, {
-        status, from_date: req.query.from ? date(req.query.from) : null, to_date: req.query.to ? date(req.query.to) : null,
+        status, program, from_date: req.query.from ? date(req.query.from) : null, to_date: req.query.to ? date(req.query.to) : null,
         q, like_q: `%${(q || "").toUpperCase()}%`, actor: req.user.userId, ...paging(req.query),
       },
     ))));
@@ -130,6 +271,7 @@ export function lecturesRouter(db) {
   r.get("/lectures/summary", permit(...readPermissions), async (req, res) => {
     const from = req.query.from ? date(req.query.from) : null;
     const to = req.query.to ? date(req.query.to) : null;
+    const program = req.query.programId ? id(req.query.programId) : null;
     ensure(!from || !to || from <= to, 400, "조회 기간을 확인하세요.");
     const summary = await db.transaction(async (c) => one(c,
       `SELECT COUNT(*) lecture_count,
@@ -149,11 +291,12 @@ export function lecturesRouter(db) {
             FROM lecture_event e
            WHERE (:from_date IS NULL OR e.lecture_start_at>=TO_TIMESTAMP(:from_date,'YYYY-MM-DD'))
              AND (:to_date IS NULL OR e.lecture_start_at<TO_TIMESTAMP(:to_date,'YYYY-MM-DD')+INTERVAL '1' DAY)
+             AND (:program IS NULL OR EXISTS(SELECT 1 FROM program p WHERE p.program_id=e.program_id AND (p.program_id=:program OR p.parent_program_id=:program)))
              AND (EXISTS(SELECT 1 FROM user_account u WHERE u.user_id=:actor AND u.is_active='Y' AND u.user_type IN ('ADMIN','MASTER'))
                   OR EXISTS(SELECT 1 FROM lecture_professor_user pu JOIN lecture_event pe ON pe.professor_id=pu.professor_id
                              WHERE pe.lecture_id=e.lecture_id AND pu.user_id=:actor))
          ) x`,
-      { from_date: from, to_date: to, actor: req.user.userId },
+      { from_date: from, to_date: to, program, actor: req.user.userId },
     ));
     res.json({ summary });
   });

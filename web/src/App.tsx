@@ -19,8 +19,8 @@ import { BudgetPage } from "./pages/BudgetPage";
 import { ProfessorDashboardPage } from "./pages/ProfessorDashboardPage";
 import { StudentChangeRequestsPage } from "./pages/StudentChangeRequestsPage";
 import { LectureRequestPage } from "./pages/LectureRequestPage";
-import { LectureRequestAdminPage } from "./pages/LectureRequestAdminPage";
 import { EngagementPage, PublicLecturePage } from "./pages/EngagementPage";
+import { ProgramManagementPage } from "./pages/ProgramManagementPage";
 export const menuGroups = [
   {
     id: "student-mgmt",
@@ -67,16 +67,10 @@ export const menuGroups = [
         permissions: ["PROFESSOR_REPORT_SELF", "PROFESSOR_REPORT_COMPARE"],
       },
       { id: "lecture-request", label: "강연 개설 신청", permissions: ["LECTURE_REQUEST_SELF_READ"] },
-      { id: "lecture-review", label: "강연 개설 신청 관리", permissions: ["LECTURE_REQUEST_REVIEW"] },
       {
         id: "programs",
-        label: "프로그램",
-        permissions: ["PROGRAM_READ", "LECTURE_READ", "LECTURE_MANAGE"],
-      },
-      {
-        id: "lectures",
-        label: "강연",
-        permissions: ["LECTURE_READ", "LECTURE_MANAGE"],
+        label: "프로그램 관리",
+        permissions: ["PROGRAM_READ", "LECTURE_READ", "LECTURE_MANAGE", "LECTURE_REQUEST_REVIEW"],
       },
       {
         id: "attendance",
@@ -153,7 +147,6 @@ export function App() {
     label: student && group.id === "student-mgmt" ? "마이페이지" : group.label,
     items: group.items.filter(item => {
       if (item.id === "lecture-request") return user.role === "PROFESSOR";
-      if (item.id === "lecture-review") return ["ADMIN", "MASTER"].includes(user.role);
       if (item.id === "professor") return user.role === "PROFESSOR"
         ? user.permissions.includes("PROFESSOR_REPORT_SELF")
         : ["ADMIN", "MASTER"].includes(user.role) && user.permissions.includes("PROFESSOR_REPORT_COMPARE");
@@ -188,15 +181,15 @@ export function App() {
         {current ? (
           current === "lecture-request" ? (
             <LectureRequestPage key={user.userId} />
-          ) : current === "lecture-review" ? (
-            <LectureRequestAdminPage key={user.userId} />
           ) : current === "professor" ? (
             <ProfessorDashboardPage key={user.userId} compare={user.role !== "PROFESSOR"} />
           ) : current === "budget" ? (
             <BudgetPage user={user} />
           ) : current === "changes" && student ? (
             <StudentChangeRequestsPage key={user.userId} user={user} />
-          ) : ["programs", "lectures", "attendance", "mileage", "surveys"].includes(current) ? (
+          ) : current === "programs" ? (
+            <ProgramManagementPage key={user.userId} user={user} />
+          ) : ["lectures", "attendance", "mileage", "surveys"].includes(current) ? (
             <EngagementPage key={current} pageId={current} user={user} />
           ) : (
             <PortalPage key={current} pageId={current} user={user} />

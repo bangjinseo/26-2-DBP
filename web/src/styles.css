@@ -940,3 +940,20 @@ dialog:has(.budget-dialog)>header h2 {font-size:20px;overflow-wrap:anywhere;max-
  dialog:has(.budget-dialog)>header h2{font-size:17px;word-break:keep-all}
  .budget-dialog,dialog:has(.budget-dialog)>header{padding:12px}
 }
+/* Program management details keep the existing compact portal surface. */
+.program-detail-list > div {
+  display: grid;
+  grid-template-columns: minmax(8rem, 0.35fr) minmax(0, 1fr);
+  gap: 1rem;
+  padding: 0.65rem 0;
+  border-bottom: 1px solid var(--border, #d8dee8);
+}
+.program-detail-list dt {
+  color: var(--muted, #58677c);
+  font-weight: 600;
+}
+.program-detail-list dd {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

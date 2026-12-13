@@ -42,6 +42,7 @@ type Budget = {
 };
 type Profile = { PROFESSOR_NAME: string; AFFILIATION: string | null };
 type Program = { PROGRAM_ID: number; PROGRAM_NAME: string };
+type ProgramType = { CATEGORY_CODE: string; CATEGORY_NAME: string };
 type Item = Profile &
   Partial<Budget> &
   Partial<Program> & {
@@ -61,11 +62,15 @@ type Item = Profile &
     REVISION: number;
     LECTURE_ID: number | null;
     REJECTION_REASON: string | null;
+    OPERATING_MODE: "EXISTING" | "INDEPENDENT";
+    PROGRAM_CATEGORY_CODE: string | null;
+    PROGRAM_CATEGORY_NAME: string | null;
   };
 type List = {
   professor: Profile | null;
   budgets: Budget[];
   programs: Program[];
+  programTypes: ProgramType[];
   items: Item[];
   pending: number | null;
 };
@@ -98,6 +103,7 @@ function Editor({
 }) {
   const [amount, setAmount] = useState(String(item?.REQUESTED_AMOUNT ?? 0));
   const [budget, setBudget] = useState(String(item?.PROJECT_BUDGET_ID ?? ""));
+  const [operatingMode, setOperatingMode] = useState<"EXISTING" | "INDEPENDENT">(item?.OPERATING_MODE ?? "EXISTING");
   const selected = list.budgets.find(
     (b) => b.PROJECT_BUDGET_ID === Number(budget),
   );
@@ -115,6 +121,7 @@ function Editor({
           onSave({
             ...data,
             revision: item?.REVISION,
+            operatingMode,
             requestedAmount: Number(amount),
             projectBudgetId: budget ? Number(budget) : null,
             submit,
@@ -136,21 +143,23 @@ function Editor({
             defaultValue={item?.TITLE}
           />
         </label>
-        <label>
-          연계 프로그램
-          <select
-            name="programId"
-            required
-            defaultValue={item?.PROGRAM_ID ?? ""}
-          >
-            <option value="">프로그램 선택</option>
-            {list.programs.map((p) => (
-              <option key={p.PROGRAM_ID} value={p.PROGRAM_ID}>
-                {p.PROGRAM_NAME}
-              </option>
-            ))}
+        <label>강연 운영 형태
+          <select name="operatingMode" value={operatingMode} disabled={pending} onChange={(e) => setOperatingMode(e.target.value as "EXISTING" | "INDEPENDENT")}>
+            <option value="EXISTING">기존 프로그램에 강연 추가</option>
+            <option value="INDEPENDENT">독립 강연 프로그램 개설</option>
           </select>
         </label>
+        {operatingMode === "EXISTING" ? <label>소속 프로그램
+          <select name="programId" required defaultValue={item?.PROGRAM_ID ?? ""}>
+            <option value="">프로그램 선택</option>
+            {list.programs.map((p) => <option key={p.PROGRAM_ID} value={p.PROGRAM_ID}>{p.PROGRAM_NAME}</option>)}
+          </select>
+        </label> : <label>프로그램 유형
+          <select name="programCategoryCode" required defaultValue={item?.PROGRAM_CATEGORY_CODE ?? "LECTURE_EDU"}>
+            {list.programTypes.map((t) => <option key={t.CATEGORY_CODE} value={t.CATEGORY_CODE}>{t.CATEGORY_NAME}</option>)}
+          </select>
+          <small>승인되면 이 강연을 위한 독립 프로그램이 함께 생성됩니다.</small>
+        </label>}
         <label>
           강연자명
           <input
@@ -281,6 +290,8 @@ function Contents({ detail }: { detail: Detail }) {
     ["신청 교수", x.PROFESSOR_NAME],
     ["학과", x.AFFILIATION],
     ["연계 프로그램", x.PROGRAM_NAME],
+    ["운영 형태", x.OPERATING_MODE === "INDEPENDENT" ? "독립 강연 프로그램" : "기존 프로그램에 추가"],
+    ["독립 프로그램 유형", x.PROGRAM_CATEGORY_NAME],
     ["강연자", x.LECTURER_NAME],
     ["목적 및 내용", x.DESCRIPTION],
     ["희망 일시", when(x.START_INPUT) + " ~ " + when(x.END_INPUT)],
@@ -414,6 +425,7 @@ export function RequestList({ review }: { review: boolean }) {
   const columns: Column<Item>[] = [
     { key: "id", header: "신청번호", render: (r) => r.REQUEST_ID },
     { key: "title", header: "강연명", render: (r) => r.TITLE },
+    { key: "mode", header: "운영 형태", render: (r) => r.OPERATING_MODE === "INDEPENDENT" ? "독립 프로그램" : "기존 프로그램" },
     { key: "day", header: "희망 강연일", render: (r) => when(r.START_INPUT) },
     {
       key: "amount",
