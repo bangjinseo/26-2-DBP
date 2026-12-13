@@ -106,6 +106,35 @@ export function lecturesRouter(db) {
     ))));
   });
 
+  r.get("/lectures/summary", permit(...readPermissions), async (req, res) => {
+    const from = req.query.from ? date(req.query.from) : null;
+    const to = req.query.to ? date(req.query.to) : null;
+    ensure(!from || !to || from <= to, 400, "조회 기간을 확인하세요.");
+    const summary = await db.transaction(async (c) => one(c,
+      `SELECT COUNT(*) lecture_count,
+              NVL(SUM(x.registration_count),0) registration_count,
+              NVL(SUM(x.confirmed_count),0) confirmed_count,
+              NVL(SUM(x.pending_count),0) pending_count
+         FROM (
+           SELECT e.lecture_id,
+             (SELECT COUNT(*) FROM lecture_registration r
+               WHERE r.lecture_id=e.lecture_id AND r.status='REGISTERED') registration_count,
+             (SELECT COUNT(*) FROM lecture_attendance a
+               WHERE a.lecture_id=e.lecture_id AND a.confirmation_status='CONFIRMED') confirmed_count,
+             (SELECT COUNT(*) FROM lecture_attendance a
+               WHERE a.lecture_id=e.lecture_id AND a.confirmation_status='PENDING') pending_count
+            FROM lecture_event e
+           WHERE (:from_date IS NULL OR e.lecture_start_at>=TO_TIMESTAMP(:from_date,'YYYY-MM-DD'))
+             AND (:to_date IS NULL OR e.lecture_start_at<TO_TIMESTAMP(:to_date,'YYYY-MM-DD')+INTERVAL '1' DAY)
+             AND (EXISTS(SELECT 1 FROM user_account u WHERE u.user_id=:actor AND u.is_active='Y' AND u.user_type IN ('ADMIN','MASTER'))
+                  OR EXISTS(SELECT 1 FROM lecture_professor_user pu JOIN lecture_event pe ON pe.professor_id=pu.professor_id
+                             WHERE pe.lecture_id=e.lecture_id AND pu.user_id=:actor))
+         ) x`,
+      { from_date: from, to_date: to, actor: req.user.userId },
+    ));
+    res.json({ summary });
+  });
+
   r.get("/lectures/options", permit("LECTURE_MANAGE"), async (req, res) => res.json(await db.transaction(async (c) => ({
     programs: await rows(c, "SELECT program_id,detail_program_name program_name,program_date FROM program ORDER BY program_date DESC"),
     mileageStandards: await rows(c, `SELECT m.standard_id,m.program_id,m.participation_award_type,m.grant_mileage,p.detail_program_name program_name FROM mileage_standard m JOIN program p ON p.program_id=m.program_id ORDER BY m.program_id,m.standard_id`),

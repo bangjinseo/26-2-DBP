@@ -25,6 +25,8 @@ const reason: Field = { name: "reason", label: "처리 사유", multiline: true,
 
 export function EngagementPage({ pageId, user }: { pageId: string; user: User }) {
   const [page, setPage] = useState(1), [q, setQ] = useState(""), [status, setStatus] = useState(""), [query, setQuery] = useState(""), [version, setVersion] = useState(0);
+  const [month, setMonth] = useState(() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`; });
+  const [monthlySummary, setMonthlySummary] = useState<Row | null>(null);
   const [data, setData] = useState<List>({ items: [], hasNext: false }), [busy, setBusy] = useState(true), [error, setError] = useState("");
   const [selected, setSelected] = useState<Row | null>(null), [detailRows, setDetailRows] = useState<Row[]>([]), [detailBusy, setDetailBusy] = useState(false);
   const [form, setForm] = useState<FormSpec | null>(null), [lectureOptions, setLectureOptions] = useState<Options>({ programs: [], mileageStandards: [], professors: [] });
@@ -33,9 +35,19 @@ export function EngagementPage({ pageId, user }: { pageId: string; user: User })
   const path = pageId === "programs" ? "/programs" : pageId === "mileage" ? "/mileage" : pageId === "surveys" ? "/surveys" : "/lectures";
   useEffect(() => {
     let live = true; setBusy(true); setError("");
-    request<List>(`${path}?page=${page}&${query}`).then((r) => live && setData(r)).catch((e) => live && setError(e.message)).finally(() => live && setBusy(false));
+    const dates = pageId === "lectures" && /^\d{4}-\d{2}$/.test(month)
+      ? (() => { const [year, m] = month.split("-").map(Number); const end = new Date(year, m, 0).getDate(); return `from=${month}-01&to=${month}-${String(end).padStart(2, "0")}`; })()
+      : "";
+    const listQuery = [query, dates].filter(Boolean).join("&");
+    const load = pageId === "lectures"
+      ? Promise.all([
+          request<List>(`${path}?page=${page}&${listQuery}`),
+          request<{ summary: Row }>(`/lectures/summary?${dates}`),
+        ]).then(([list, result]) => { if (live) { setData(list); setMonthlySummary(result.summary); } })
+      : request<List>(`${path}?page=${page}&${query}`).then((r) => { if (live) setData(r); });
+    load.catch((e) => live && setError(e.message)).finally(() => live && setBusy(false));
     return () => { live = false; };
-  }, [path, page, query, version]);
+  }, [path, page, query, version, month, pageId]);
   useEffect(() => {
     if (user.permissions.includes("LECTURE_MANAGE")) void request<Options>("/lectures/options").then(setLectureOptions).catch(() => {});
   }, [user]);
@@ -53,6 +65,7 @@ export function EngagementPage({ pageId, user }: { pageId: string; user: User })
   function edit(title: string, path: string, method: string, fields: Field[], extra?: Record<string, unknown>) { setForm({ title, path, method, fields, extra }); }
   function run(path: string, body: object, message: string) { void mutate(path, "POST", body).then(() => reload(message)).catch((e) => setError(e.message)); }
   function search(e: FormEvent) { e.preventDefault(); const p = new URLSearchParams(); if (q) p.set("q", q); if (status) p.set("status", status); setQuery(p.toString()); setPage(1); }
+  async function copyLectureText(text: string) { try { await navigator.clipboard.writeText(text); toast("클립보드에 복사했습니다."); } catch { setError("클립보드에 복사하지 못했습니다."); } }
   const lectureFields = (row?: Row): Field[] => [
     { name: "programId", label: "프로그램", type: "number", value: fieldValue(row?.PROGRAM_ID), options: options(lectureOptions.programs, "PROGRAM_ID", "PROGRAM_NAME") },
     { name: "title", label: "강연명", value: fieldValue(row?.TITLE), maxLength: 150 }, { name: "lecturerName", label: "강사명", value: fieldValue(row?.LECTURER_NAME), maxLength: 100 },
@@ -70,6 +83,9 @@ export function EngagementPage({ pageId, user }: { pageId: string; user: User })
     surveys: ["SURVEY_NAME", "PROGRAM_NAME", "START_DATE", "END_DATE", "SURVEY_STATUS", "RESPONSE_COUNT"],
   };
   const columns: Column<Row>[] = columnsMap[pageId].map((key) => ({ key, header: labels[key], render: (row) => show(row[key]) }));
+  const registrationLink = selected && pageId === "lectures"
+    ? new URL(`/public/lectures/${selected.LECTURE_ID}/register`, location.origin).toString()
+    : "";
   if (pageId === "mileage" && user.permissions.includes("MILEAGE_PROCESS")) columns.push({ key: "revoke", header: "처리", render: (row) => row.STATUS === "APPROVED" ? <button onClick={() => edit("마일리지 회수", `/mileage-applications/${row.APPLICATION_ID}/revoke`, "POST", [reason])}>회수</button> : "—" });
   if (["lectures", "attendance", "surveys"].includes(pageId)) columns.push({ key: "detail", header: "상세", render: (row) => <button onClick={() => setSelected(row)}>상세 보기</button> });
 
@@ -77,9 +93,11 @@ export function EngagementPage({ pageId, user }: { pageId: string; user: User })
     <PageHeader title={titles[pageId]} description="검색과 표를 중심으로 조회하고 선택한 업무는 상세 패널에서 처리합니다." />
     <SearchPanel onSearch={search}>
       <label>검색<input value={q} onChange={(e) => setQ(e.target.value)} maxLength={100} /></label>
+      {pageId === "lectures" && <label>월<input type="month" value={month} onChange={(e) => { setMonth(e.target.value); setPage(1); }} /></label>}
       {["lectures", "attendance"].includes(pageId) && <label>상태<select value={status} onChange={(e) => setStatus(e.target.value)}><option value="">전체</option>{["DRAFT", "RECRUITING", "ATTENDANCE", "COMPLETED", "CANCELLED"].map((s) => <option key={s}>{s}</option>)}</select></label>}
       {pageId === "surveys" && <label>상태<select value={status} onChange={(e) => setStatus(e.target.value)}><option value="">전체</option>{["DRAFT", "OPEN", "CLOSED"].map((s) => <option key={s}>{s}</option>)}</select></label>}
     </SearchPanel>
+    {pageId === "lectures" && <p className="inline-summary" aria-live="polite">{busy || !monthlySummary ? "월간 현황 조회 중…" : `${month} · 강연 ${show(monthlySummary.LECTURE_COUNT)}건 · 신청 ${show(monthlySummary.REGISTRATION_COUNT)}건 · 확정 출석 ${show(monthlySummary.CONFIRMED_COUNT)}건 · 출석 검토 대기 ${show(monthlySummary.PENDING_COUNT)}건`}</p>}
     <ActionToolbar><strong>조회 {data.items.length}건</strong><button onClick={() => reload()}>새로고침</button>
       {pageId === "lectures" && <PermissionGuard anyOf={["LECTURE_MANAGE"]}><button onClick={() => edit("강연 등록", "/lectures", "POST", lectureFields())}>강연 등록</button></PermissionGuard>}
       {pageId === "surveys" && <PermissionGuard anyOf={["SATISFACTION_MANAGE"]}><button onClick={() => edit("만족도 조사 등록", "/surveys", "POST", [
@@ -92,8 +110,10 @@ export function EngagementPage({ pageId, user }: { pageId: string; user: User })
     <Pagination page={page} hasNext={data.hasNext} onChange={setPage} />
     <Drawer open={!!selected} title={`${titles[pageId]} 상세`} onClose={() => { setSelected(null); setQr(null); setSurveyResult([]); setResponseId(null); }}>
       {selected && <dl className="detail-grid">{columnsMap[pageId].map((key) => <div key={key} style={{ display: "contents" }}><dt>{labels[key]}</dt><dd>{show(selected[key])}</dd></div>)}</dl>}
+      {registrationLink && selected?.STATUS === "RECRUITING" && <p>참가 신청 URL: <a href={registrationLink} target="_blank" rel="noreferrer">{registrationLink}</a></p>}
       {selected && pageId === "lectures" && <ActionToolbar>
         <PermissionGuard anyOf={["LECTURE_MANAGE"]}>
+          {selected.STATUS === "RECRUITING" && <><button onClick={() => copyLectureText(new URL(`/public/lectures/${selected.LECTURE_ID}/register`, location.origin).toString())}>신청 링크 복사</button><button onClick={() => copyLectureText(`${show(selected.TITLE)}\n일시: ${show(selected.LECTURE_START_AT)} ~ ${show(selected.LECTURE_END_AT)}\n장소: ${show(selected.LOCATION)}\n참가 신청: ${new URL(`/public/lectures/${selected.LECTURE_ID}/register`, location.origin)}`)}>안내문 복사</button></>}
           <button onClick={() => edit("강연 수정", `/lectures/${selected.LECTURE_ID}`, "PATCH", lectureFields(selected).filter((f) => f.name !== "programId"))}>수정</button>
           {selected.STATUS === "DRAFT" && <button onClick={() => run(`/lectures/${selected.LECTURE_ID}/open`, { reason: "참가 모집 시작" }, "참가 모집을 시작했습니다.")}>모집 시작</button>}
           {selected.STATUS === "RECRUITING" && <button onClick={() => run(`/lectures/${selected.LECTURE_ID}/start-attendance`, { reason: "출석 접수 시작" }, "출석 접수를 시작했습니다.")}>출석 시작</button>}
@@ -136,17 +156,24 @@ export function EngagementPage({ pageId, user }: { pageId: string; user: User })
 
 export function PublicLecturePage({ lectureId, mode }: { lectureId: number; mode: "register" | "check-in" }) {
   const [lecture, setLecture] = useState<Row | null>(null), [error, setError] = useState(""), [done, setDone] = useState(false), [busy, setBusy] = useState(false);
-  useEffect(() => { void request<{ lecture: Row }>(`/public/lectures/${lectureId}`).then((r) => setLecture(r.lecture)).catch((e) => setError(e.message)); }, [lectureId]);
+  const [signedInStudent, setSignedInStudent] = useState(false), [sessionKnown, setSessionKnown] = useState(false);
+  useEffect(() => {
+    void Promise.all([
+      request<{ lecture: Row }>(`/public/lectures/${lectureId}`),
+      request<{ user: User }>("/auth/me", {}, false).catch(() => null),
+    ]).then(([r, session]) => { setLecture(r.lecture); setSignedInStudent(session?.user.role === "STUDENT"); })
+      .catch((e) => setError(e.message)).finally(() => setSessionKnown(true));
+  }, [lectureId]);
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault(); setBusy(true); setError(""); const form = new FormData(e.currentTarget);
     try {
-      const common = { participantName: form.get("name"), contactInfo: form.get("contact") };
-      if (mode === "register") await mutate(`/lectures/${lectureId}/registrations`, "POST", { ...common, participantType: "GUEST" });
+      const common = signedInStudent ? {} : { participantName: form.get("name"), contactInfo: form.get("contact") };
+      if (mode === "register") await mutate(`/lectures/${lectureId}/registrations`, "POST", signedInStudent ? { participantType: "STUDENT" } : { ...common, participantType: "GUEST" });
       else await mutate(`/lectures/${lectureId}/check-in`, "POST", { ...common, token: new URLSearchParams(location.search).get("token") });
       setDone(true);
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   }
   return <main className="public-page"><PageHeader title={mode === "register" ? "강연 참가 신청" : "강연 QR 출석"} description={lecture ? `${show(lecture.TITLE)} · ${show(lecture.LECTURE_START_AT)} · ${show(lecture.LOCATION)}` : undefined} />
-    {error && <ErrorState message={error} />}{done ? <p className="state">처리가 완료되었습니다.</p> : <form className="form-stack" onSubmit={submit}><label>이름<input name="name" required maxLength={100} /></label><label>연락처<input name="contact" required maxLength={200} /></label><button disabled={busy}>{busy ? "처리 중" : mode === "register" ? "참가 신청" : "출석 확인"}</button></form>}
+    {error && <ErrorState message={error} />}{done ? <p className="state">처리가 완료되었습니다.</p> : <form className="form-stack" onSubmit={submit}>{sessionKnown && !signedInStudent && <><label>이름<input name="name" required maxLength={100} /></label><label>연락처<input name="contact" required maxLength={200} /></label></>}{signedInStudent && <p>로그인한 학생 본인 정보로 신청합니다.</p>}<button disabled={busy || !sessionKnown || !lecture}>{busy ? "처리 중" : mode === "register" ? "참가 신청" : "출석 확인"}</button></form>}
   </main>;
 }
