@@ -65,6 +65,15 @@ test("anonymous public registration retains the guest policy", async () => {
   assert.equal(h.calls.some(({ sql }) => sql.includes("auth_session WHERE token_hash")), false);
 });
 
+test("public lecture lookup allows QR check-in after registration closes", async () => {
+  const lecture = { LECTURE_ID: 12, TITLE: "SQL 특강" };
+  const h = setup({ handler: (_sql, binds) => ({ rows: binds.check_in ? [lecture] : [] }) });
+  await h.req("get", "/public/lectures/12?mode=register").expect(404);
+  const response = await h.req("get", "/public/lectures/12?mode=check-in").expect(200);
+  assert.deepEqual(response.body.lecture, lecture);
+  assert.match(h.calls[1].sql, /e\.status='RECRUITING' OR \(:check_in=1 AND e\.status='ATTENDANCE'\)/);
+});
+
 test("attendance correction forwards the session actor and reason to the atomic workflow", async () => {
   const h = setup({ user: { USER_ID: 2, LOGIN_ID: "admin", USER_TYPE: "ADMIN", STUDENT_ID: null },
     permissions: ["LECTURE_ATTENDANCE_CONFIRM", "MILEAGE_PROCESS"],

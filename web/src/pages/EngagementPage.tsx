@@ -106,7 +106,19 @@ export function EngagementPage({ pageId, user, programId }: { pageId: string; us
   }, [selected, pageId, version]);
   function reload(message?: string) { setVersion((v) => v + 1); if (message) toast(message); }
   function edit(title: string, path: string, method: string, fields: Field[], extra?: Record<string, unknown>) { setForm({ title, path, method, fields, extra }); }
-  function run(path: string, body: object, message: string) { void mutate(path, "POST", body).then(() => reload(message)).catch((e) => setError(e.message)); }
+  async function run(path: string, body: object, message: string) {
+    const lectureId = selected?.LECTURE_ID;
+    try {
+      await mutate(path, "POST", body);
+      reload(message);
+      if (lectureId != null) {
+        const { lecture } = await request<{ lecture: Row }>(`/lectures/${lectureId}`);
+        setSelected((current) => current?.LECTURE_ID === lectureId ? lecture : current);
+      }
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
   function search(e: FormEvent) { e.preventDefault(); const p = new URLSearchParams(); if (q) p.set("q", q); if (status) p.set("status", status); setQuery(p.toString()); setPage(1); }
   async function copyLectureText(text: string) { try { await navigator.clipboard.writeText(text); toast("클립보드에 복사했습니다."); } catch { setError("클립보드에 복사하지 못했습니다."); } }
   const lectureFields = (row?: Row): Field[] => [
@@ -116,7 +128,15 @@ export function EngagementPage({ pageId, user, programId }: { pageId: string; us
     { name: "lectureStartAt", label: "시작 일시", type: "datetime-local", value: typeof row?.LECTURE_START_AT === "string" ? row.LECTURE_START_AT.slice(0, 16) : undefined },
     { name: "lectureEndAt", label: "종료 일시", type: "datetime-local", value: typeof row?.LECTURE_END_AT === "string" ? row.LECTURE_END_AT.slice(0, 16) : undefined },
     { name: "capacity", label: "정원", type: "number", min: 1, value: row?.CAPACITY ?? 500 },
-    { name: "mileageStandardId", label: "마일리지 기준", type: "number", required: false, value: row?.MILEAGE_STANDARD_ID ?? "", options: [{ value: "", label: "미지정" }, ...options(lectureOptions.mileageStandards, "STANDARD_ID", "PROGRAM_NAME")] },
+    {
+      name: "mileageStandardId", label: "마일리지 기준", type: "number", required: false, value: row?.MILEAGE_STANDARD_ID ?? "",
+      options: [{ value: "", label: "미지정" }, ...lectureOptions.mileageStandards
+        .filter((standard) => row?.PROGRAM_ID == null || standard.PROGRAM_ID === row.PROGRAM_ID)
+        .map((standard) => ({
+          value: String(standard.STANDARD_ID),
+          label: `${show(standard.PROGRAM_NAME)} · ${standard.PARTICIPATION_AWARD_TYPE === "AWARD" ? "수상" : "참여"} ${show(standard.GRANT_MILEAGE)}점`,
+        }))],
+    },
   ];
   const columnsMap: Record<string, string[]> = {
     programs: ["PROGRAM_ID", "PROGRAM_NAME", "PROGRAM_TYPE", "PROGRAM_DATE", "HOST_ORG"],
@@ -252,11 +272,11 @@ export function PublicLecturePage({ lectureId, mode }: { lectureId: number; mode
   const [signedInStudent, setSignedInStudent] = useState(false), [sessionKnown, setSessionKnown] = useState(false);
   useEffect(() => {
     void Promise.all([
-      request<{ lecture: Row }>(`/public/lectures/${lectureId}`),
+      request<{ lecture: Row }>(`/public/lectures/${lectureId}?mode=${mode}`),
       request<{ user: User }>("/auth/me", {}, false).catch(() => null),
     ]).then(([r, session]) => { setLecture(r.lecture); setSignedInStudent(session?.user.role === "STUDENT"); })
       .catch((e) => setError(e.message)).finally(() => setSessionKnown(true));
-  }, [lectureId]);
+  }, [lectureId, mode]);
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault(); setBusy(true); setError(""); const form = new FormData(e.currentTarget);
     try {

@@ -46,14 +46,15 @@ async function lectureOperationsSummary(c, lectureId) {
 export function publicLecturesRouter(db) {
   const r = Router();
   r.get("/public/lectures/:id", async (req, res) => {
+    const checkIn = req.query.mode === "check-in";
     const lecture = await db.transaction((c) => one(c,
       `SELECT e.lecture_id,e.title,e.lecturer_name,e.location,e.lecture_start_at,e.lecture_end_at,e.capacity,
               p.detail_program_name program_name
          FROM lecture_event e JOIN program p ON p.program_id=e.program_id
-        WHERE e.lecture_id=:lecture AND e.status='RECRUITING'`,
-      { lecture: id(req.params.id) },
+        WHERE e.lecture_id=:lecture AND (e.status='RECRUITING' OR (:check_in=1 AND e.status='ATTENDANCE'))`,
+      { lecture: id(req.params.id), check_in: checkIn ? 1 : 0 },
     ));
-    ensure(lecture, 404, "현재 참가 신청을 받는 강연이 아닙니다.");
+    ensure(lecture, 404, checkIn ? "현재 출석을 받는 강연이 아닙니다." : "현재 참가 신청을 받는 강연이 아닙니다.");
     res.json({ lecture });
   });
 
