@@ -4,6 +4,7 @@ import { rows, one, outNumber, audit } from "../db.mjs";
 import { authenticated, optionalAuthenticated, permit, master } from "../security.mjs";
 import { paging, pageResult } from "../validation.mjs";
 import { id, text, date, choice, ensure, optionalText, timestamp, token, tokenHash, csv, csvText } from "./operations-common.mjs";
+import { defaultProgramMileage, maxProgramMileage, programMileage, saveProgramMileage } from "./program-mileage.mjs";
 
 const readPermissions = ["LECTURE_READ", "LECTURE_MANAGE", "LECTURE_ATTENDANCE_CONFIRM"];
 
@@ -136,8 +137,12 @@ export function lecturesRouter(db) {
   });
 
   r.get("/programs/types", permit("PROGRAM_READ", ...readPermissions), async (req, res) => {
-    res.json({ items: await db.transaction((c) => rows(c,
-      "SELECT category_code,category_name,is_active,sort_order FROM program_type WHERE is_active='Y' ORDER BY sort_order,category_code")) });
+    const items = await db.transaction((c) => rows(c,
+      "SELECT category_code,category_name,is_active,sort_order FROM program_type WHERE is_active='Y' ORDER BY sort_order,category_code"));
+    res.json({
+      items: items.map((item) => ({ ...item, DEFAULT_MILEAGE: defaultProgramMileage(item.CATEGORY_CODE) })),
+      maxMileage: maxProgramMileage,
+    });
   });
 
   r.get("/programs/:id", permit("PROGRAM_READ", ...readPermissions), async (req, res) => {
@@ -147,8 +152,10 @@ export function lecturesRouter(db) {
         `SELECT p.program_id,p.program_type,p.detail_program_name program_name,p.program_date,p.host_org,p.program_category_code,
                 p.operating_form,NVL(p.operating_start_date,p.program_date) operating_start_date,
                 NVL(p.operating_end_date,p.program_date) operating_end_date,p.manager_name,p.description,
-                p.program_status,p.parent_program_id,t.category_name program_category FROM program p
-          LEFT JOIN program_type t ON t.category_code=p.program_category_code WHERE p.program_id=:program`,
+                p.program_status,p.parent_program_id,t.category_name program_category,m.grant_mileage mileage_points
+           FROM program p LEFT JOIN program_type t ON t.category_code=p.program_category_code
+           LEFT JOIN mileage_standard m ON m.program_id=p.program_id AND m.participation_award_type='PARTICIPATION'
+          WHERE p.program_id=:program`,
         { program: programId });
       ensure(program, 404, "프로그램이 없습니다.");
       const activities = await rows(c,
@@ -176,6 +183,7 @@ export function lecturesRouter(db) {
     ensure(start <= end, 400, "종료일은 시작일 이후여야 합니다.");
     const name = text(req.body.programName, "프로그램명", 100);
     const status = choice(req.body.status || "PLANNED", ["PLANNED", "ONGOING", "COMPLETED", "CANCELLED"]);
+    const points = req.body.mileagePoints === undefined ? undefined : programMileage(req.body.mileagePoints);
     const idOut = await db.transaction(async (c) => {
       const category = await programCategory(c, req.body.categoryCode);
       const result = await c.execute(`INSERT INTO program(program_id,program_type,detail_program_name,program_date,host_org,
@@ -187,7 +195,8 @@ export function lecturesRouter(db) {
         endDate: end, manager: optionalText(req.body.managerName, 100), description: optionalText(req.body.description, 2000), status,
         out_id: outNumber(),
       });
-      const programId = result.outBinds.out_id;
+      const [programId] = result.outBinds.out_id;
+      await saveProgramMileage(c, programId, points ?? defaultProgramMileage(category));
       await audit(c, req.user.userId, "PROGRAM", programId, "CREATE", null, name, "Program created");
       return programId;
     });
@@ -201,6 +210,7 @@ export function lecturesRouter(db) {
     ensure(start <= end, 400, "종료일은 시작일 이후여야 합니다.");
     const status = choice(req.body.status, ["PLANNED", "ONGOING", "COMPLETED", "CANCELLED"]);
     const name = text(req.body.programName, "프로그램명", 100);
+    const points = req.body.mileagePoints === undefined ? undefined : programMileage(req.body.mileagePoints);
     await db.transaction(async (c) => {
       const category = await programCategory(c, req.body.categoryCode);
       const current = await one(c, "SELECT detail_program_name,operating_form FROM program WHERE program_id=:program AND parent_program_id IS NULL FOR UPDATE", { program: programId });
@@ -214,6 +224,7 @@ export function lecturesRouter(db) {
         legacyType: category, name, startDate: start, host: optionalText(req.body.hostOrg, 100), category, form,
         endDate: end, manager: optionalText(req.body.managerName, 100), description: optionalText(req.body.description, 2000), status, program: programId,
       });
+      if (points !== undefined) await saveProgramMileage(c, programId, points);
       await audit(c, req.user.userId, "PROGRAM", programId, "UPDATE", current.DETAIL_PROGRAM_NAME, name, "Program updated");
     });
     res.json({ message: "프로그램을 수정했습니다." });
@@ -309,15 +320,23 @@ export function lecturesRouter(db) {
   }))));
 
   r.post("/lectures", permit("LECTURE_MANAGE"), async (req, res) => {
-    const result = await db.transaction((c) => c.execute(
-      `BEGIN lecture_workflow.create_lecture(:actor,:program,:title,:lecturer,:location,:start_at,:end_at,:capacity,:standard,:out_id); END;`, {
-        actor: req.user.userId, program: id(req.body.programId), title: text(req.body.title, "강연명", 150),
+    const program = id(req.body.programId);
+    const selectedStandard = req.body.mileageStandardId;
+    const useDefault = selectedStandard === undefined || selectedStandard === "PROGRAM_DEFAULT";
+    const result = await db.transaction(async (c) => {
+      const standard = useDefault
+        ? (await one(c, `SELECT standard_id FROM mileage_standard WHERE program_id=:program
+            AND participation_award_type='PARTICIPATION'`, { program }))?.STANDARD_ID ?? null
+        : selectedStandard ? id(selectedStandard) : null;
+      return c.execute(
+        `BEGIN lecture_workflow.create_lecture(:actor,:program,:title,:lecturer,:location,:start_at,:end_at,:capacity,:standard,:out_id); END;`, {
+        actor: req.user.userId, program, title: text(req.body.title, "강연명", 150),
         lecturer: text(req.body.lecturerName, "강사명", 100), location: text(req.body.location, "장소", 200),
         start_at: timestamp(req.body.lectureStartAt, "시작 일시"), end_at: timestamp(req.body.lectureEndAt, "종료 일시"),
-        capacity: id(req.body.capacity), standard: req.body.mileageStandardId ? id(req.body.mileageStandardId) : null,
+        capacity: id(req.body.capacity), standard,
         out_id: outNumber(),
-      },
-    ));
+      });
+    });
     res.status(201).json({ lectureId: result.outBinds.out_id });
   });
 

@@ -12,7 +12,8 @@ import { RequestList } from "./LectureRequestPage";
 
 type Row = Record<string, string | number | null>;
 type Page = { items: Row[]; hasNext: boolean };
-type Category = { CATEGORY_CODE: string; CATEGORY_NAME: string };
+type Category = { CATEGORY_CODE: string; CATEGORY_NAME: string; DEFAULT_MILEAGE: number };
+type ProgramTypes = { items: Category[]; maxMileage: number };
 type Detail = { program: Row; activities: Row[]; lectures: Row[] };
 const categoryOrder = ["CAPSTONE", "LECTURE_EDU", "CONTEST", "STARTUP", "ASSESSMENT", "OVERSEAS", "OTHER"];
 const formLabel = (v: Row[string]) => v === "COMPOSITE" ? "복합 프로그램" : "독립 프로그램";
@@ -22,7 +23,8 @@ const typeLabel = (row: Row) => row.PROGRAM_CATEGORY ?? legacyTypeLabel[String(r
 const fmt = (v: Row[string]) => v == null ? "—" : /\d{4}-\d{2}-\d{2}T/.test(String(v)) ? dateText(v, true) : String(v);
 
 export function ProgramManagementPage({ user }: { user: User }) {
-  const [categories, setCategories] = useState<Category[]>([]);
+  const [programTypes, setProgramTypes] = useState<ProgramTypes | null>(null);
+  const categories = programTypes?.items;
   const [category, setCategory] = useState("ALL");
   const [section, setSection] = useState("programs");
   const [q, setQ] = useState("");
@@ -45,9 +47,9 @@ export function ProgramManagementPage({ user }: { user: User }) {
   const isEducation = category === "LECTURE_EDU";
   // 강연·교육 유형에서는 프로그램 목록을 보여주지 않고 강연 목록을 기본으로 연다.
   const activeSection = isEducation && section === "programs" ? "lectures" : section;
-  const orderedCategories = useMemo(() => [...categories].sort((a, b) => categoryOrder.indexOf(a.CATEGORY_CODE) - categoryOrder.indexOf(b.CATEGORY_CODE)), [categories]);
+  const orderedCategories = useMemo(() => [...(categories ?? [])].sort((a, b) => categoryOrder.indexOf(a.CATEGORY_CODE) - categoryOrder.indexOf(b.CATEGORY_CODE)), [categories]);
 
-  useEffect(() => { void request<{ items: Category[] }>("/programs/types").then((r) => setCategories(r.items)).catch((e) => setError(e.message)); }, []);
+  useEffect(() => { void request<ProgramTypes>("/programs/types").then(setProgramTypes).catch((e) => setError(e.message)); }, []);
   useEffect(() => {
     if (isEducation) return;
     let live = true;
@@ -69,10 +71,10 @@ export function ProgramManagementPage({ user }: { user: User }) {
     return () => { live = false; };
   }, [selected, version]);
 
-  const categoryOptions = categories.map((c) => ({ value: c.CATEGORY_CODE, label: c.CATEGORY_NAME }));
-  const fields = (row?: Row): Field[] => [
+  const categoryOptions = (categories ?? []).map((c) => ({ value: c.CATEGORY_CODE, label: c.CATEGORY_NAME }));
+  const fields = (categoryCode: string, row?: Row): Field[] => [
     { name: "programName", label: "프로그램명", value: row?.PROGRAM_NAME ?? undefined, maxLength: 100 },
-    { name: "categoryCode", label: "프로그램 유형", type: "select", value: row?.PROGRAM_CATEGORY_CODE ?? (category !== "ALL" ? category : undefined), options: categoryOptions },
+    { name: "categoryCode", label: "프로그램 유형", type: "select", value: categoryCode, options: categoryOptions },
     { name: "operatingForm", label: "운영 형태", type: "select", value: row?.OPERATING_FORM ?? "SINGLE", options: [{ value: "SINGLE", label: "독립 프로그램" }, { value: "COMPOSITE", label: "복합 프로그램" }] },
     { name: "startDate", label: "운영 시작일", type: "date", value: row?.OPERATING_START_DATE ? String(row.OPERATING_START_DATE).slice(0, 10) : undefined },
     { name: "endDate", label: "운영 종료일", type: "date", value: row?.OPERATING_END_DATE ? String(row.OPERATING_END_DATE).slice(0, 10) : undefined },
@@ -81,6 +83,22 @@ export function ProgramManagementPage({ user }: { user: User }) {
     { name: "status", label: "운영 상태", type: "select", value: row?.PROGRAM_STATUS ?? "PLANNED", options: Object.entries(statusLabel).map(([value, label]) => ({ value, label })) },
     { name: "description", label: "프로그램 설명", multiline: true, value: row?.DESCRIPTION ?? undefined, required: false, maxLength: 2000 },
   ];
+  function openProgramForm(row?: Row) {
+    if (!programTypes?.items.length) return;
+    const requestedCategory = row?.PROGRAM_CATEGORY_CODE ?? category;
+    const selectedCategory = programTypes.items.find((item) => item.CATEGORY_CODE === requestedCategory) ?? programTypes.items[0];
+    setEditForm({
+      title: row ? "프로그램 수정" : "프로그램 등록",
+      path: row ? `/programs/${row.PROGRAM_ID}` : "/programs",
+      method: row ? "PATCH" : "POST",
+      fields: fields(selectedCategory.CATEGORY_CODE, row),
+      programMileage: {
+        initial: row?.MILEAGE_POINTS == null ? selectedCategory.DEFAULT_MILEAGE : Number(row.MILEAGE_POINTS),
+        defaults: Object.fromEntries(programTypes.items.map((item) => [item.CATEGORY_CODE, item.DEFAULT_MILEAGE])),
+        max: programTypes.maxMileage,
+      },
+    });
+  }
   const activityFields = (): Field[] => [
     { name: "programName", label: "세부 활동명", maxLength: 100 },
     { name: "categoryCode", label: "활동 유형", type: "select", options: categoryOptions },
@@ -141,7 +159,7 @@ export function ProgramManagementPage({ user }: { user: User }) {
         <label>운영 상태<select value={status} onChange={(e) => setStatus(e.target.value)}><option value="">전체</option>{Object.entries(statusLabel).map(([v, label]) => <option key={v} value={v}>{label}</option>)}</select></label>
         <label>운영 형태<select value={formType} onChange={(e) => setFormType(e.target.value)}><option value="">전체</option><option value="SINGLE">독립 프로그램</option><option value="COMPOSITE">복합 프로그램</option></select></label>
       </SearchPanel>
-      <ActionToolbar>{canManage && <button onClick={() => setEditForm({ title: "프로그램 등록", path: "/programs", method: "POST", fields: fields() })}>프로그램 등록</button>}<button onClick={() => setVersion((v) => v + 1)}>새로고침</button></ActionToolbar>
+      <ActionToolbar>{canManage && <button disabled={!categories?.length} onClick={() => openProgramForm()}>프로그램 등록</button>}<button onClick={() => setVersion((v) => v + 1)}>새로고침</button></ActionToolbar>
       {error ? <ErrorState message={error} onRetry={() => setVersion((v) => v + 1)} /> : busy ? <LoadingState /> : <DataTable<Row> rows={data.items} columns={columns} rowKey={(r) => String(r.PROGRAM_ID)} caption="프로그램 목록" />}
       <Pagination page={page} hasNext={data.hasNext} onChange={setPage} />
     </>}
@@ -162,9 +180,10 @@ export function ProgramManagementPage({ user }: { user: User }) {
             ["운영 형태", formLabel(detail.program.OPERATING_FORM)],
             ["운영 기간", `${fmt(detail.program.OPERATING_START_DATE)} ~ ${fmt(detail.program.OPERATING_END_DATE)}`],
             ["운영 상태", statusLabel[String(detail.program.PROGRAM_STATUS)] ?? "미설정"],
+            ["지급 마일리지", detail.program.MILEAGE_POINTS == null ? "미설정" : `${detail.program.MILEAGE_POINTS}점`],
             ["주관 기관", detail.program.HOST_ORG], ["담당자", detail.program.MANAGER_NAME], ["설명", detail.program.DESCRIPTION],
           ].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value ?? "—"}</dd></div>)}</dl>
-          {canManage && <button onClick={() => setEditForm({ title: "프로그램 수정", path: `/programs/${detail.program.PROGRAM_ID}`, method: "PATCH", fields: fields(detail.program) })}>기본 정보 수정</button>}
+          {canManage && <button disabled={!categories?.length} onClick={() => openProgramForm(detail.program)}>기본 정보 수정</button>}
         </> : detailTab === "activities" ? <>
           <p>상위 프로그램에 연결되는 세부 활동입니다. 세부 활동의 유형은 상위 프로그램 유형과 다를 수 있습니다.</p>
           {canManage && <ActionToolbar><button onClick={() => setEditForm({ title: "세부 활동 추가", path: `/programs/${detail.program.PROGRAM_ID}/activities`, method: "POST", fields: activityFields() })}>세부 활동 추가</button></ActionToolbar>}

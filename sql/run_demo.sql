@@ -36,6 +36,7 @@ END;
 @@14_professor_reporting.sql
 @@15_lecture_request.sql
 @@16_program_management.sql
+@@17_program_mileage_standard_sequence.sql
 @@12_portal_operations_permissions.sql
 DECLARE v NUMBER;
 BEGIN

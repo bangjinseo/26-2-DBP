@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useId, useState, type FormEvent } from "react";
 import { Modal, ErrorState } from "../components";
 import { mutate } from "../api";
 export type Field = {
@@ -19,6 +19,7 @@ export type FormSpec = {
   method: string;
   fields: Field[];
   extra?: Record<string, unknown>;
+  programMileage?: { initial: number; defaults: Record<string, number>; max: number };
 };
 export function Fields({ fields }: { fields: Field[] }) {
   return (
@@ -90,10 +91,31 @@ export function EditForm({
 }) {
   const [busy, setBusy] = useState(false),
     [error, setError] = useState("");
+  const [points, setPoints] = useState(String(spec.programMileage?.initial ?? ""));
+  const [manualPoints, setManualPoints] = useState(false);
+  const pointsId = useId();
+  const mileage = spec.programMileage;
+  function changePoints(value: string) {
+    setManualPoints(true);
+    setPoints(value);
+  }
+  function adjustPoints(delta: number) {
+    if (!mileage) return;
+    const adjusted = Math.trunc(Number(points) || 0) + delta;
+    changePoints(String(Math.max(0, Math.min(mileage.max, adjusted))));
+  }
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (busy) return;
     const data = { ...formValues(e.currentTarget, spec.fields), ...spec.extra };
+    if (mileage) {
+      const value = Number(points);
+      if (!/^\d+$/.test(points) || !Number.isSafeInteger(value) || value > mileage.max) {
+        setError("지급 마일리지는 0점 이상인 정수로 입력하세요.");
+        return;
+      }
+      data.mileagePoints = value;
+    }
     setBusy(true);
     onBusy?.(true);
     setError("");
@@ -112,8 +134,23 @@ export function EditForm({
     }
   }
   const form = (
-    <form className="form-stack" onSubmit={submit}>
+    <form className="form-stack" onSubmit={submit} onChange={mileage && !manualPoints ? (e) => {
+      if (e.target instanceof HTMLSelectElement && e.target.name === "categoryCode") {
+        setPoints(String(mileage.defaults[e.target.value] ?? 0));
+      }
+    } : undefined}>
       <Fields fields={spec.fields} />
+      {mileage && <div className="program-mileage-field">
+        <label htmlFor={pointsId}>지급 마일리지</label>
+        <div className="program-mileage-controls">
+          <button type="button" onClick={() => adjustPoints(-10)}>-10점</button>
+          <input id={pointsId} type="number" inputMode="numeric" min={0} max={mileage.max} step={1}
+            aria-describedby={`${pointsId}-hint`} required value={points} onChange={(e) => changePoints(e.target.value)} />
+          <span>점</span>
+          <button type="button" onClick={() => adjustPoints(10)}>+10점</button>
+        </div>
+        <small id={`${pointsId}-hint`}>프로그램 유형에 따라 기본 마일리지가 설정되며, 직접 수정할 수 있습니다.</small>
+      </div>}
       {children}
       {error && <ErrorState message={error} />}
       <footer>

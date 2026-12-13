@@ -123,14 +123,14 @@ async function mock(page: Page, user: unknown = student) {
     } else if (u.pathname === "/api/lectures/options") {
       body = { programs: [], mileageStandards: [], professors: [] };
     } else if (u.pathname === "/api/programs/types") {
-      body = { items: [
-        { CATEGORY_CODE: "CAPSTONE", CATEGORY_NAME: "캡스톤디자인" },
-        { CATEGORY_CODE: "LECTURE_EDU", CATEGORY_NAME: "강연·교육" },
-        { CATEGORY_CODE: "CONTEST", CATEGORY_NAME: "경진대회·공모전" },
-        { CATEGORY_CODE: "STARTUP", CATEGORY_NAME: "창업" },
-        { CATEGORY_CODE: "ASSESSMENT", CATEGORY_NAME: "자격·역량 평가" },
-        { CATEGORY_CODE: "OVERSEAS", CATEGORY_NAME: "해외연수" },
-        { CATEGORY_CODE: "OTHER", CATEGORY_NAME: "기타" },
+      body = { maxMileage: 999_999_999, items: [
+        { CATEGORY_CODE: "CAPSTONE", CATEGORY_NAME: "캡스톤디자인", DEFAULT_MILEAGE: 100 },
+        { CATEGORY_CODE: "LECTURE_EDU", CATEGORY_NAME: "강연·교육", DEFAULT_MILEAGE: 30 },
+        { CATEGORY_CODE: "CONTEST", CATEGORY_NAME: "경진대회·공모전", DEFAULT_MILEAGE: 100 },
+        { CATEGORY_CODE: "STARTUP", CATEGORY_NAME: "창업", DEFAULT_MILEAGE: 0 },
+        { CATEGORY_CODE: "ASSESSMENT", CATEGORY_NAME: "자격·역량 평가", DEFAULT_MILEAGE: 0 },
+        { CATEGORY_CODE: "OVERSEAS", CATEGORY_NAME: "해외연수", DEFAULT_MILEAGE: 0 },
+        { CATEGORY_CODE: "OTHER", CATEGORY_NAME: "기타", DEFAULT_MILEAGE: 0 },
       ] };
     } else if (route.request().method() !== "GET") {
       body = { message: "처리되었습니다." };
@@ -527,6 +527,90 @@ test("program management filters by category and manages activities in the detai
   await form.getByRole("button", { name: "저장", exact: true }).click();
   await expect.poll(() => created).toMatchObject({ programName: "국내 사전 교육", categoryCode: "LECTURE_EDU" });
   await expect(page.getByText("세부 활동을 추가했습니다.")).toBeVisible();
+});
+
+test("program mileage defaults, manual adjustments, and saved detail", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mock(page, master);
+  let program: Record<string, string | number> = {
+    PROGRAM_ID: 41, PROGRAM_NAME: "가상 프로그램", PROGRAM_CATEGORY_CODE: "CAPSTONE",
+    OPERATING_FORM: "SINGLE", OPERATING_START_DATE: "2026-03-01", OPERATING_END_DATE: "2026-03-02",
+    PROGRAM_STATUS: "PLANNED", MILEAGE_POINTS: 55,
+  };
+  let created: number | undefined;
+  await page.route("**/api/programs", async (route) => {
+    created = route.request().postDataJSON().mileagePoints;
+    await route.fulfill({ status: 201, json: { programId: 42 } });
+  });
+  await page.route("**/api/programs?**", (route) => route.fulfill({ json: { items: [program], hasNext: false } }));
+  await page.route("**/api/programs/41", (route) => {
+    if (route.request().method() === "PATCH") {
+      program = { ...program, MILEAGE_POINTS: route.request().postDataJSON().mileagePoints };
+      return route.fulfill({ json: { message: "저장했습니다." } });
+    }
+    return route.fulfill({ json: { program, activities: [], lectures: [] } });
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "프로그램 관리", exact: true }).click();
+  await page.getByRole("button", { name: "프로그램 등록" }).click();
+  const create = page.getByRole("dialog", { name: "프로그램 등록" });
+  const points = create.getByRole("spinbutton", { name: "지급 마일리지" });
+  const category = create.getByLabel("프로그램 유형");
+  await expect(points).toHaveValue("100");
+  await category.selectOption("LECTURE_EDU");
+  await expect(points).toHaveValue("30");
+  await category.selectOption("CONTEST");
+  await expect(points).toHaveValue("100");
+  await points.fill("5");
+  await create.getByRole("button", { name: "-10점", exact: true }).click();
+  await expect(points).toHaveValue("0");
+  await create.getByRole("button", { name: "+10점", exact: true }).click();
+  await category.selectOption("CAPSTONE");
+  await create.getByLabel("프로그램명").fill("새 프로그램");
+  await create.getByLabel("운영 시작일").fill("2026-03-01");
+  await create.getByLabel("운영 종료일").fill("2026-03-02");
+  await expect(points).toHaveValue("10");
+  await points.fill("10.5");
+  await create.getByRole("button", { name: "저장", exact: true }).click();
+  await expect(points).toBeVisible();
+  expect(created).toBeUndefined();
+  await points.fill("10");
+  await create.getByRole("button", { name: "저장", exact: true }).click();
+  await expect.poll(() => created).toBe(10);
+  await page.getByRole("button", { name: "상세 보기", exact: true }).click();
+  const detail = page.getByRole("dialog", { name: "가상 프로그램" });
+  await expect(detail.getByText("55점", { exact: true })).toBeVisible();
+  await detail.getByRole("button", { name: "기본 정보 수정" }).click();
+  const edit = page.getByRole("dialog", { name: "프로그램 수정" });
+  await expect(edit.getByRole("spinbutton", { name: "지급 마일리지" })).toHaveValue("55");
+  await edit.getByRole("button", { name: "+10점", exact: true }).click();
+  await edit.getByRole("button", { name: "저장", exact: true }).click();
+  await expect(detail.getByText("65점", { exact: true })).toBeVisible();
+});
+
+test("public lecture registration identifies the signed-in student", async ({ page }) => {
+  await mock(page, student);
+  await page.route("**/api/public/lectures/1?mode=register", (route) => route.fulfill({
+    json: { lecture: { TITLE: "SQL 특강", LECTURE_START_AT: "2026-12-20T10:00:00", LOCATION: "강당" } },
+  }));
+  await page.goto("/public/lectures/1/register");
+  await expect(page.getByRole("heading", { name: "강연 참가 신청" })).toBeVisible();
+  await expect(page.getByText("컴퓨터학과 가상학생1로 신청합니다.")).toHaveCSS("text-align", "center");
+  await expect(page.getByLabel("연락처")).toHaveCount(0);
+});
+
+test("lecture QR displays the attendance link without changing its URL", async ({ page }) => {
+  await mock(page, master);
+  const link = "/public/lectures/1/check-in?token=sample";
+  await page.route("**/api/lectures/1/qr", (route) => route.fulfill({
+    json: { tokenId: 1, checkInUrl: link, qrDataUrl: "" },
+  }));
+  await page.goto("/");
+  await page.getByRole("button", { name: "프로그램 관리", exact: true }).click();
+  await page.getByRole("tab", { name: "강연·교육" }).click();
+  await page.getByRole("button", { name: "상세 보기", exact: true }).click();
+  await page.getByRole("button", { name: "QR 발급" }).click();
+  await expect(page.getByRole("link", { name: "출석 링크", exact: true })).toHaveAttribute("href", link);
 });
 
 test("mobile budget table and modal detail stay inside the viewport", async ({ page }) => {

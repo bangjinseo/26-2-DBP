@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { rows, one, outNumber, audit } from "../db.mjs";
 import { authenticated, permit, staff } from "../security.mjs";
+import { defaultProgramMileage } from "./program-mileage.mjs";
 import {
   choice,
   date,
@@ -250,7 +251,7 @@ async function transition(c, actor, r, action, reason = null) {
   if (next === "APPROVED") {
     // Use the locked row for the approved content, never the reviewer's payload.
     const result = await c.execute(
-      `DECLARE v lecture_request%ROWTYPE; l_id NUMBER; p_id NUMBER; v_org professor.affiliation%TYPE;
+      `DECLARE v lecture_request%ROWTYPE; l_id NUMBER; p_id NUMBER; v_org professor.affiliation%TYPE; v_standard NUMBER;
  BEGIN
  SELECT * INTO v FROM lecture_request WHERE request_id=:rid;
  IF v.operating_mode='INDEPENDENT' THEN
@@ -260,14 +261,19 @@ async function transition(c, actor, r, action, reason = null) {
    VALUES(program_seq.NEXTVAL,v.program_category_code,v.title,TRUNC(CAST(v.start_at AS DATE)),v_org,
      v.program_category_code,'SINGLE',TRUNC(CAST(v.start_at AS DATE)),TRUNC(CAST(v.end_at AS DATE)),v.lecturer_name,v.description,'PLANNED')
    RETURNING program_id INTO p_id;
+   INSERT INTO mileage_standard(standard_id,program_id,participation_award_type,grant_mileage)
+   VALUES(program_mileage_standard_seq.NEXTVAL,p_id,'PARTICIPATION',:points)
+   RETURNING standard_id INTO v_standard;
  ELSE p_id:=v.program_id;
+   SELECT MAX(standard_id) INTO v_standard FROM mileage_standard
+    WHERE program_id=p_id AND participation_award_type='PARTICIPATION';
  END IF;
- lecture_workflow.create_lecture(:actor,p_id,v.title,v.lecturer_name,v.location,v.start_at,v.end_at,v.capacity,NULL,l_id);
+ lecture_workflow.create_lecture(:actor,p_id,v.title,v.lecturer_name,v.location,v.start_at,v.end_at,v.capacity,v_standard,l_id);
  lecture_workflow.assign_professor(:actor,l_id,v.professor_id,v.requester_id);
  :program_id:=p_id;
  :out_id:=l_id;
  END;`,
-      { rid, actor, program_id: outNumber(), out_id: outNumber() },
+      { rid, actor, points: defaultProgramMileage(r.PROGRAM_CATEGORY_CODE), program_id: outNumber(), out_id: outNumber() },
     );
     lecture = result.outBinds.out_id;
     r.PROGRAM_ID = result.outBinds.program_id;

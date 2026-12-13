@@ -129,8 +129,8 @@ export function EngagementPage({ pageId, user, programId }: { pageId: string; us
     { name: "lectureEndAt", label: "종료 일시", type: "datetime-local", value: typeof row?.LECTURE_END_AT === "string" ? row.LECTURE_END_AT.slice(0, 16) : undefined },
     { name: "capacity", label: "정원", type: "number", min: 1, value: row?.CAPACITY ?? 500 },
     {
-      name: "mileageStandardId", label: "마일리지 기준", type: "number", required: false, value: row?.MILEAGE_STANDARD_ID ?? "",
-      options: [{ value: "", label: "미지정" }, ...lectureOptions.mileageStandards
+      name: "mileageStandardId", label: "마일리지 기준", required: false, value: row ? row.MILEAGE_STANDARD_ID ?? "" : "PROGRAM_DEFAULT",
+      options: [...(row ? [] : [{ value: "PROGRAM_DEFAULT", label: "프로그램 기본값" }]), { value: "", label: "미지정" }, ...lectureOptions.mileageStandards
         .filter((standard) => row?.PROGRAM_ID == null || standard.PROGRAM_ID === row.PROGRAM_ID)
         .map((standard) => ({
           value: String(standard.STANDARD_ID),
@@ -212,7 +212,7 @@ export function EngagementPage({ pageId, user, programId }: { pageId: string; us
           <button onClick={() => void mutate<{ tokenId: number; qrDataUrl: string; checkInUrl: string }>(`/lectures/${selected.LECTURE_ID}/qr`, "POST", { ttlMinutes: 15 }).then(setQr).catch((e) => setError(e.message))}>QR 발급</button>
         </PermissionGuard>
       </ActionToolbar>}
-      {qr && <section className="qr-result"><img src={qr.qrDataUrl} alt="강연 출석 QR" /><a href={qr.checkInUrl} target="_blank" rel="noreferrer">공개 출석 링크 열기</a><button onClick={() => void mutate(`/lectures/${selected?.LECTURE_ID}/qr/${qr.tokenId}`, "PATCH", { active: false }).then(() => { setQr(null); toast("QR을 비활성화했습니다."); }).catch((e) => setError(e.message))}>QR 비활성화</button></section>}
+      {qr && <section className="qr-result"><img src={qr.qrDataUrl} alt="강연 출석 QR" /><a href={qr.checkInUrl} target="_blank" rel="noreferrer">출석 링크</a><button onClick={() => void mutate(`/lectures/${selected?.LECTURE_ID}/qr/${qr.tokenId}`, "PATCH", { active: false }).then(() => { setQr(null); toast("QR을 비활성화했습니다."); }).catch((e) => setError(e.message))}>QR 비활성화</button></section>}
       {selected && pageId === "attendance" && <ActionToolbar><PermissionGuard anyOf={["LECTURE_ATTENDANCE_CONFIRM"]}><button onClick={() => run(`/lectures/${selected.LECTURE_ID}/confirm-attendance`, {}, "출석을 일괄 확정했습니다.")}>출석 일괄 확정</button></PermissionGuard><PermissionGuard anyOf={["MILEAGE_PROCESS"]}><button onClick={() => run(`/lectures/${selected.LECTURE_ID}/create-mileage`, {}, "확정 출석자의 마일리지를 처리했습니다.")}>마일리지 생성</button></PermissionGuard></ActionToolbar>}
       {selected && ["lectures", "attendance"].includes(pageId) && <ActionToolbar><PermissionGuard anyOf={["LECTURE_READ", "LECTURE_MANAGE", "LECTURE_ATTENDANCE_CONFIRM"]}><button disabled={logsBusy} onClick={() => { setLogsBusy(true); void request<{ logs: Row[] }>(`/lectures/${selected.LECTURE_ID}/logs`).then((r) => { setAuditLogs(r.logs); setLogsLoaded(true); }).catch((e) => setError(e.message)).finally(() => setLogsBusy(false)); }}>{logsBusy ? "로그 조회 중…" : "변경 로그"}</button></PermissionGuard></ActionToolbar>}
       {selected && pageId === "surveys" && <ActionToolbar>
@@ -270,12 +270,30 @@ export function EngagementPage({ pageId, user, programId }: { pageId: string; us
 export function PublicLecturePage({ lectureId, mode }: { lectureId: number; mode: "register" | "check-in" }) {
   const [lecture, setLecture] = useState<Row | null>(null), [error, setError] = useState(""), [done, setDone] = useState(false), [busy, setBusy] = useState(false);
   const [signedInStudent, setSignedInStudent] = useState(false), [sessionKnown, setSessionKnown] = useState(false);
+  const [studentIdentity, setStudentIdentity] = useState("");
   useEffect(() => {
+    let live = true;
+    setStudentIdentity("");
+    setSessionKnown(false);
     void Promise.all([
       request<{ lecture: Row }>(`/public/lectures/${lectureId}?mode=${mode}`),
       request<{ user: User }>("/auth/me", {}, false).catch(() => null),
-    ]).then(([r, session]) => { setLecture(r.lecture); setSignedInStudent(session?.user.role === "STUDENT"); })
-      .catch((e) => setError(e.message)).finally(() => setSessionKnown(true));
+    ]).then(([r, session]) => {
+      if (!live) return;
+      setLecture(r.lecture);
+      const user = session?.user;
+      setSignedInStudent(user?.role === "STUDENT");
+      if (mode === "register" && user?.role === "STUDENT" && user.studentId != null) {
+        void request<{ student: Row }>(`/students/${user.studentId}`).then(({ student }) => {
+          if (live && student.DEPARTMENT_NAME && student.STUDENT_NAME) {
+            setStudentIdentity(`${student.DEPARTMENT_NAME} ${student.STUDENT_NAME}`);
+          }
+        }).catch(() => {
+          if (live) setStudentIdentity("");
+        });
+      }
+    }).catch((e) => { if (live) setError(e.message); }).finally(() => { if (live) setSessionKnown(true); });
+    return () => { live = false; };
   }, [lectureId, mode]);
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault(); setBusy(true); setError(""); const form = new FormData(e.currentTarget);
@@ -287,6 +305,11 @@ export function PublicLecturePage({ lectureId, mode }: { lectureId: number; mode
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   }
   return <main className="public-page"><PageHeader title={mode === "register" ? "강연 참가 신청" : "강연 QR 출석"} description={lecture ? `${show(lecture.TITLE)} · ${show(lecture.LECTURE_START_AT)} · ${show(lecture.LOCATION)}` : undefined} />
-    {error && <ErrorState message={error} />}{done ? <p className="state">처리가 완료되었습니다.</p> : <form className="form-stack" onSubmit={submit}>{sessionKnown && !signedInStudent && <><label>이름<input name="name" required maxLength={100} /></label><label>연락처<input name="contact" required maxLength={200} /></label></>}{signedInStudent && <p>로그인한 학생 본인 정보로 신청합니다.</p>}<button disabled={busy || !sessionKnown || !lecture}>{busy ? "처리 중" : mode === "register" ? "참가 신청" : "출석 확인"}</button></form>}
+    {error && <ErrorState message={error} />}{done ? <p className="state">처리가 완료되었습니다.</p> : <form className="form-stack" onSubmit={submit}>
+      {sessionKnown && !signedInStudent && <><label>이름<input name="name" required maxLength={100} /></label><label>연락처<input name="contact" required maxLength={200} /></label></>}
+      {signedInStudent && mode === "register" && studentIdentity && <p className="public-lecture-student">{studentIdentity}로 신청합니다.</p>}
+      {signedInStudent && mode === "check-in" && <p>로그인한 학생 본인 정보로 출석을 확인합니다.</p>}
+      <button disabled={busy || !sessionKnown || !lecture}>{busy ? "처리 중" : mode === "register" ? "참가 신청" : "출석 확인"}</button>
+    </form>}
   </main>;
 }

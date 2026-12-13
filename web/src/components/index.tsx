@@ -156,12 +156,25 @@ export function AppLayout({
   children: ReactNode;
   actions?: ReactNode;
 }) {
-  const [collapsed,setCollapsed]=useState(false);
+  const [collapsed, setCollapsed] = useState(false);
+  const menuLabel = collapsed ? "메뉴 열기" : "메뉴 접기";
   return (
     <>
       <header className="app-header">
         <strong className="brand">
-          <button className="nav-switch" aria-controls="portal-nav" aria-expanded={!collapsed} onClick={()=>setCollapsed(!collapsed)}>{collapsed?"메뉴 열기":"메뉴 접기"}</button>
+          <button
+            type="button"
+            className="nav-switch"
+            aria-label={menuLabel}
+            aria-controls="portal-nav"
+            aria-expanded={!collapsed}
+            title={menuLabel}
+            onClick={() => setCollapsed((isCollapsed) => !isCollapsed)}
+          >
+            <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+              <path d="M3 6h18M3 12h18M3 18h18" />
+            </svg>
+          </button>
           <img src="/kongju-logo.jpg" alt="국립공주대학교" />
           SW중심대학 통합 운영 포털
         </strong>

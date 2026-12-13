@@ -46,7 +46,7 @@ test("program list filters top-level rows and aggregates without joining one-to-
 test("program creation validates a configured type and audits the new parent program", async () => {
   const h = setup({ permissions: ["LECTURE_MANAGE"], handler: (sql, binds) => {
     if (sql.includes("SELECT category_code FROM program_type")) return { rows: [{ CATEGORY_CODE: "CAPSTONE" }] };
-    if (sql.startsWith("INSERT INTO program(")) return { outBinds: { out_id: 81 } };
+    if (sql.startsWith("INSERT INTO program(")) return { outBinds: { out_id: [81] } };
     return { rows: [] };
   } });
   await h.req("post", "/programs", {
@@ -57,9 +57,58 @@ test("program creation validates a configured type and audits the new parent pro
   const insert = h.calls.find(({ sql }) => sql.startsWith("INSERT INTO program("));
   assert.equal(insert.binds.category, "CAPSTONE");
   assert.equal(insert.binds.form, "COMPOSITE");
+  const standard = h.calls.find(({ sql }) => sql.startsWith("MERGE INTO mileage_standard"));
+  assert.deepEqual(standard.binds, { program: 81, points: 100 });
   const log = h.calls.find(({ sql }) => sql.includes("INSERT INTO change_log"));
   assert.equal(log.binds.actor, 101);
   assert.equal(log.binds.type, "PROGRAM");
+});
+
+test("program category defaults, mileage updates and detail use the participation standard", async () => {
+  let stored = 50;
+  const h = setup({ permissions: ["LECTURE_MANAGE"], handler: (sql, binds) => {
+    if (sql.startsWith("SELECT category_code,category_name")) {
+      return { rows: ["LECTURE_EDU", "CAPSTONE", "CONTEST", "OTHER"].map((CATEGORY_CODE) => ({ CATEGORY_CODE })) };
+    }
+    if (sql.includes("SELECT category_code FROM program_type")) return { rows: [{ CATEGORY_CODE: binds.code }] };
+    if (sql.includes("parent_program_id IS NULL FOR UPDATE")) return { rows: [{ DETAIL_PROGRAM_NAME: "특강" }] };
+    if (sql.includes("SELECT COUNT(*) activity_count FROM program")) return { rows: [{ ACTIVITY_COUNT: 0 }] };
+    if (sql.startsWith("MERGE INTO mileage_standard")) stored = binds.points;
+    if (sql.includes("m.grant_mileage mileage_points")) return { rows: [{ PROGRAM_ID: binds.program, MILEAGE_POINTS: stored }] };
+    return { rows: [] };
+  } });
+  const types = await h.req("get", "/programs/types").expect(200);
+  assert.deepEqual(types.body.items.map((item) => item.DEFAULT_MILEAGE), [30, 100, 100, 0]);
+  const details = {
+    programName: "특강", categoryCode: "LECTURE_EDU", operatingForm: "SINGLE",
+    startDate: "2026-03-01", endDate: "2026-03-01", status: "PLANNED",
+  };
+  for (const mileagePoints of [-1, 1.5, "", null, "30", types.body.maxMileage + 1]) {
+    await h.req("patch", "/programs/81", { ...details, mileagePoints }).expect(400);
+  }
+  assert.equal(h.calls.some(({ sql }) => sql.startsWith("UPDATE program SET")), false);
+  await h.req("patch", "/programs/81", details).expect(200);
+  assert.equal(stored, 50);
+  await h.req("patch", "/programs/81", { ...details, mileagePoints: 0 }).expect(200);
+  await h.req("get", "/programs/81").expect(200).expect(({ body }) => {
+    assert.equal(body.program.MILEAGE_POINTS, 0);
+  });
+});
+
+test("new lectures support the program's participation standard and explicit opt out", async () => {
+  const h = setup({ permissions: ["LECTURE_MANAGE"], handler: (sql) => {
+    if (sql.startsWith("SELECT standard_id FROM mileage_standard")) return { rows: [{ STANDARD_ID: 19 }] };
+    if (sql.includes("lecture_workflow.create_lecture")) return { outBinds: { out_id: 4 } };
+    return { rows: [] };
+  } });
+  const lecture = {
+    programId: 81, title: "특강", lecturerName: "가상 강사", location: "강당", capacity: 30,
+    lectureStartAt: "2026-04-01T10:00", lectureEndAt: "2026-04-01T11:00",
+  };
+  await h.req("post", "/lectures", { ...lecture, mileageStandardId: "PROGRAM_DEFAULT" }).expect(201);
+  await h.req("post", "/lectures", { ...lecture, mileageStandardId: "" }).expect(201);
+  await h.req("post", "/lectures", { ...lecture, mileageStandardId: "20" }).expect(201);
+  assert.deepEqual(h.calls.filter(({ sql }) => sql.includes("lecture_workflow.create_lecture")).map(({ binds }) => binds.standard), [19, null, 20]);
 });
 
 test("program creation requires program management permission", async () => {
@@ -141,6 +190,7 @@ test("independent request approval creates program and lecture atomically and re
   const approval = h.calls.find(({ sql }) => sql.includes("DECLARE v lecture_request%ROWTYPE"));
   assert.match(approval.sql, /INSERT INTO program/);
   assert.match(approval.sql, /lecture_workflow\.create_lecture/);
+  assert.equal(approval.binds.points, 30);
   const update = h.calls.find(({ sql }) => sql.includes("UPDATE lecture_request SET status=:newState"));
   assert.equal(update.binds.program, 81);
   const programLog = h.calls.find(({ sql, binds }) => sql.includes("INSERT INTO change_log") && binds.type === "PROGRAM");
