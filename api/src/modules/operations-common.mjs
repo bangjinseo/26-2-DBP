@@ -21,6 +21,14 @@ export const budgetStatus = (value) => {
   const status = choice(String(value || "").toUpperCase(), ["DRAFT", "OPEN", "CONFIRMED", "CLOSED"]);
   return status === "OPEN" ? "CONFIRMED" : status;
 };
+export const budgetDecisionStatus = (currentAmount, approvedExpense) => {
+  const current = Number(currentAmount);
+  const approved = Number(approvedExpense);
+  if (!Number.isFinite(current) || !Number.isFinite(approved) || current === 0) return "CALCULATION_UNAVAILABLE";
+  if (approved > current) return "OVER_LIMIT";
+  if ((approved / current) * 100 >= 80) return "NEAR_LIMIT";
+  return "NORMAL";
+};
 export const token = () => randomBytes(32).toString("base64url");
 export const tokenHash = (value) => createHash("sha256").update(value).digest("hex");
 export function csv(textValue) {

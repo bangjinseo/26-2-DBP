@@ -2,10 +2,64 @@ import { Router } from "express";
 import { rows, outNumber } from "../db.mjs";
 import { authenticated, permit } from "../security.mjs";
 import { paging, pageResult } from "../validation.mjs";
-import { id, text, date, choice, ensure, optionalText, amount, budgetStatus } from "./operations-common.mjs";
+import { id, text, date, choice, ensure, optionalText, amount, budgetStatus, budgetDecisionStatus } from "./operations-common.mjs";
 
 const readPermissions = ["BUDGET_READ", "BUDGET_MANAGE", "EXPENSE_SUBMIT", "EXPENSE_PROCESS"];
 const bindDate = (value, name) => value ? date(value) : null;
+const budgetFilterSql = `
+  (:project IS NULL OR project_id=:project)
+  AND (:code IS NULL OR UPPER(budget_code) LIKE '%'||UPPER(:code)||'%')
+  AND (:name IS NULL OR UPPER(budget_name) LIKE '%'||UPPER(:name)||'%')
+  AND (:department IS NULL OR owner_department_id=:department)
+  AND (:item IS NULL OR budget_item_id=:item)
+  AND (:status IS NULL OR status=:status)
+  AND (:updater IS NULL OR UPPER(NVL(updated_by_name,input_user_name)) LIKE '%'||UPPER(:updater)||'%')
+  AND (:from_date IS NULL OR use_end_date>=TO_DATE(:from_date,'YYYY-MM-DD'))
+  AND (:to_date IS NULL OR use_start_date<=TO_DATE(:to_date,'YYYY-MM-DD'))
+  AND (:q IS NULL OR UPPER(budget_code||' '||budget_name||' '||project_name||' '||department_name||' '||item_name) LIKE :like_q)`;
+
+function budgetFilters(query, { filtered = true } = {}) {
+  if (!filtered) return {
+    project: null, code: null, name: null, department: null, item: null, status: null,
+    updater: null, from_date: null, to_date: null, q: null, like_q: "%",
+  };
+  const q = optionalText(query.q, 100);
+  return {
+    project: query.projectId ? id(query.projectId) : null,
+    code: optionalText(query.budgetCode, 50),
+    name: optionalText(query.budgetName, 150),
+    department: query.departmentId ? id(query.departmentId) : null,
+    item: query.itemId ? id(query.itemId) : null,
+    status: query.status ? budgetStatus(query.status) : null,
+    updater: optionalText(query.updatedBy, 50),
+    from_date: bindDate(query.from, "시작일"),
+    to_date: bindDate(query.to, "종료일"),
+    q,
+    like_q: `%${(q || "").toUpperCase()}%`,
+  };
+}
+
+const budgetSummarySql = `
+  SELECT COUNT(*) budget_count,
+         NVL(SUM(m.current_amount),0) current_amount,
+         NVL(SUM(m.approved_expense),0) approved_expense,
+         NVL(SUM(m.budget_balance),0) budget_balance,
+         NVL(SUM(m.pending_count),0) pending_count,
+         NVL(SUM(NVL(pe.pending_amount,0)),0) pending_amount,
+         CASE WHEN NVL(SUM(m.current_amount),0)=0 THEN NULL
+              ELSE ROUND(SUM(m.approved_expense)/SUM(m.current_amount)*100,2)
+         END execution_rate
+    FROM v_budget_management m
+    LEFT JOIN (
+      SELECT project_budget_id,SUM(expense_amount) pending_amount
+        FROM expense WHERE status='PENDING' GROUP BY project_budget_id
+    ) pe ON pe.project_budget_id=m.project_budget_id
+   WHERE ${budgetFilterSql}`;
+
+async function readBudgetSummary(c, filters) {
+  const summary = (await rows(c, budgetSummarySql, filters))[0];
+  return { ...summary, DECISION_STATUS: budgetDecisionStatus(summary.CURRENT_AMOUNT, summary.APPROVED_EXPENSE) };
+}
 
 export function budgetsRouter(db) {
   const r = Router();
@@ -23,12 +77,23 @@ export function budgetsRouter(db) {
   r.get("/items", async (req, res) => res.json({ items: await db.transaction((c) => rows(c,
     `SELECT project_id,project_budget_id,item_code,item_name,current_amount,approved_expense,budget_balance,
             pending_expense_count,execution_rate,total_income,actual_paid,actual_cash_balance,
-            income_data_count,payment_data_count
+            income_data_count,payment_data_count,
+            CASE WHEN current_amount=0 THEN 'CALCULATION_UNAVAILABLE'
+                 WHEN approved_expense>current_amount THEN 'OVER_LIMIT'
+                 WHEN execution_rate>=80 THEN 'NEAR_LIMIT'
+                 ELSE 'NORMAL' END decision_status
        FROM v_budget_cash_summary
       WHERE (:project IS NULL OR project_id=:project)
+        AND (:q IS NULL OR UPPER(item_code||' '||item_name) LIKE :like_q)
       ORDER BY project_id,project_budget_id`,
-    { project: req.query.projectId ? id(req.query.projectId) : null },
+    { project: req.query.projectId ? id(req.query.projectId) : null,
+      q: optionalText(req.query.q, 100), like_q: `%${String(req.query.q || "").trim().toUpperCase()}%` },
   )) }));
+
+  r.get("/summary", async (req, res) => res.json(await db.transaction(async (c) => ({
+    overall: await readBudgetSummary(c, budgetFilters(req.query, { filtered: false })),
+    filtered: await readBudgetSummary(c, budgetFilters(req.query)),
+  }))));
 
   r.get("/history", async (req, res) => res.json(await db.transaction(async (c) => pageResult(await rows(c,
     `SELECT h.change_history_id,h.project_budget_id,pb.budget_code,pb.budget_name,h.change_type,
@@ -45,62 +110,73 @@ export function budgetsRouter(db) {
   )))));
 
   r.get("/", async (req, res) => {
-    const q = optionalText(req.query.q, 100);
-    const status = req.query.status ? budgetStatus(req.query.status) : null;
+    const filters = budgetFilters(req.query);
     res.json(await db.transaction(async (c) => pageResult(await rows(c,
       `SELECT project_budget_id,budget_code,budget_name,project_id,project_name,budget_item_id,item_code,item_name,
               parent_budget_item_id,owner_department_id,department_name,use_start_date,use_end_date,
               initial_amount,current_amount,spending_limit,status,display_status,input_user_id,input_user_name,
               input_at,updated_by,updated_by_name,updated_at,approved_expense,pending_count,budget_balance,
-              adjustable_balance,execution_rate
+              adjustable_balance,execution_rate,
+              CASE WHEN current_amount=0 THEN 'CALCULATION_UNAVAILABLE'
+                   WHEN approved_expense>current_amount THEN 'OVER_LIMIT'
+                   WHEN execution_rate>=80 THEN 'NEAR_LIMIT'
+                   ELSE 'NORMAL' END decision_status
          FROM v_budget_management
-        WHERE (:project IS NULL OR project_id=:project)
-          AND (:code IS NULL OR UPPER(budget_code) LIKE '%'||UPPER(:code)||'%')
-          AND (:name IS NULL OR UPPER(budget_name) LIKE '%'||UPPER(:name)||'%')
-          AND (:department IS NULL OR owner_department_id=:department)
-          AND (:item IS NULL OR budget_item_id=:item)
-          AND (:status IS NULL OR status=:status)
-          AND (:updater IS NULL OR UPPER(NVL(updated_by_name,input_user_name)) LIKE '%'||UPPER(:updater)||'%')
-          AND (:from_date IS NULL OR use_end_date>=TO_DATE(:from_date,'YYYY-MM-DD'))
-          AND (:to_date IS NULL OR use_start_date<=TO_DATE(:to_date,'YYYY-MM-DD'))
-          AND (:q IS NULL OR UPPER(budget_code||' '||budget_name||' '||project_name||' '||department_name||' '||item_name) LIKE :like_q)
+        WHERE ${budgetFilterSql}
         ORDER BY project_name,budget_code,project_budget_id
-        OFFSET :offset ROWS FETCH NEXT :limit ROWS ONLY`, {
-        project: req.query.projectId ? id(req.query.projectId) : null,
-        code: optionalText(req.query.budgetCode, 50),
-        name: optionalText(req.query.budgetName, 150),
-        department: req.query.departmentId ? id(req.query.departmentId) : null,
-        item: req.query.itemId ? id(req.query.itemId) : null,
-        status,
-        updater: optionalText(req.query.updatedBy, 50),
-        from_date: bindDate(req.query.from, "시작일"),
-        to_date: bindDate(req.query.to, "종료일"),
-        q, like_q: `%${(q || "").toUpperCase()}%`, ...paging(req.query),
-      },
+        OFFSET :offset ROWS FETCH NEXT :limit ROWS ONLY`, { ...filters, ...paging(req.query) },
     ))));
   });
 
   r.get("/:id/transactions", async (req, res) => {
     const type = choice(String(req.query.type || "ALL").toUpperCase(), ["ALL", "INCOME", "EXPENSE"]);
-    const status = choice(String(req.query.status || "ALL").toUpperCase(), ["ALL", "APPROVED", "PENDING", "REJECTED", "PAID", "RECEIVED"]);
+    const status = choice(String(req.query.status || "ALL").toUpperCase(), ["ALL", "APPROVED", "PENDING", "REJECTED", "CANCELLED", "UNTRACKED", "UNPAID", "PAID", "RECEIVED"]);
+    const approvalStatus = choice(String(req.query.approvalStatus || "ALL").toUpperCase(), ["ALL", "PENDING", "APPROVED", "REJECTED", "CANCELLED", "RECEIVED"]);
+    const paymentStatus = choice(String(req.query.paymentStatus || "ALL").toUpperCase(), ["ALL", "UNTRACKED", "UNPAID", "PAID", "RECEIVED"]);
     const q = optionalText(req.query.q, 100)?.toUpperCase() || null;
-    const transactions = await db.transaction((c) => rows(c,
-      `SELECT transaction_id,project_budget_id,transaction_date,transaction_type,detail_item,manager_name,
-              transaction_description,income_amount,expense_amount,approval_status,payment_status
-         FROM v_budget_transaction
-        WHERE project_budget_id=:budget AND (:type='ALL' OR transaction_type=:type)
-          AND (:status='ALL' OR approval_status=:status OR payment_status=:status)
-          AND (:from_date IS NULL OR transaction_date>=TO_DATE(:from_date,'YYYY-MM-DD'))
-          AND (:to_date IS NULL OR transaction_date<TO_DATE(:to_date,'YYYY-MM-DD')+1)
-          AND (:q IS NULL OR UPPER(transaction_id) LIKE :like_q OR UPPER(detail_item) LIKE :like_q
-               OR UPPER(manager_name) LIKE :like_q OR UPPER(transaction_description) LIKE :like_q)
-        ORDER BY transaction_date DESC,transaction_id DESC`, {
-        budget: id(req.params.id), type, status,
-        from_date: bindDate(req.query.from, "시작일"), to_date: bindDate(req.query.to, "종료일"),
-        q, like_q: `%${q || ""}%`,
+    const budget = id(req.params.id);
+    const result = await db.transaction(async (c) => ({
+      transactions: await rows(c,
+        `SELECT transaction_id,project_budget_id,transaction_date,transaction_type,detail_item,manager_name,
+                transaction_description,income_amount,expense_amount,approval_status,payment_status
+           FROM v_budget_transaction
+          WHERE project_budget_id=:budget AND (:type='ALL' OR transaction_type=:type)
+            AND (:status='ALL' OR approval_status=:status OR payment_status=:status)
+            AND (:approval_status='ALL' OR approval_status=:approval_status)
+            AND (:payment_status='ALL' OR payment_status=:payment_status)
+            AND (:from_date IS NULL OR transaction_date>=TO_DATE(:from_date,'YYYY-MM-DD'))
+            AND (:to_date IS NULL OR transaction_date<TO_DATE(:to_date,'YYYY-MM-DD')+1)
+            AND (:q IS NULL OR UPPER(transaction_id) LIKE :like_q OR UPPER(detail_item) LIKE :like_q
+                 OR UPPER(manager_name) LIKE :like_q OR UPPER(transaction_description) LIKE :like_q)
+          ORDER BY transaction_date DESC,transaction_id DESC`, {
+          budget, type, status, approval_status: approvalStatus, payment_status: paymentStatus,
+          from_date: bindDate(req.query.from, "시작일"), to_date: bindDate(req.query.to, "종료일"),
+          q, like_q: `%${q || ""}%`,
+        }),
+      budget: (await rows(c,
+        `SELECT project_budget_id,current_amount,approved_expense,budget_balance,total_income,actual_paid,
+                actual_cash_balance,execution_rate,income_data_count,payment_data_count,
+                CASE WHEN current_amount=0 THEN 'CALCULATION_UNAVAILABLE'
+                     WHEN approved_expense>current_amount THEN 'OVER_LIMIT'
+                     WHEN execution_rate>=80 THEN 'NEAR_LIMIT'
+                     ELSE 'NORMAL' END decision_status
+           FROM v_budget_cash_summary WHERE project_budget_id=:budget`, { budget }))[0],
+    }));
+    const { transactions } = result;
+    const income = transactions.filter((row) => row.INCOME_AMOUNT !== null && row.INCOME_AMOUNT !== undefined);
+    const expense = transactions.filter((row) => row.EXPENSE_AMOUNT !== null && row.EXPENSE_AMOUNT !== undefined);
+    const incomeTotal = income.length ? income.reduce((sum, row) => sum + Number(row.INCOME_AMOUNT), 0) : null;
+    const expenseTotal = expense.length ? expense.reduce((sum, row) => sum + Number(row.EXPENSE_AMOUNT), 0) : null;
+    res.json({
+      transactions,
+      budget: result.budget,
+      summary: {
+        TRANSACTION_COUNT: transactions.length,
+        INCOME_TOTAL: incomeTotal,
+        EXPENSE_TOTAL: expenseTotal,
+        DIFFERENCE: incomeTotal === null || expenseTotal === null ? null : incomeTotal - expenseTotal,
       },
-    ));
-    res.json({ transactions });
+    });
   });
 
   r.post("/", permit("BUDGET_MANAGE"), async (req, res) => {

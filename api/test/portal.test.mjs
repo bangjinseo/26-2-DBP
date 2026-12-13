@@ -6,6 +6,7 @@ import { createApp } from "../src/app.mjs";
 import { transaction } from "../src/db.mjs";
 import { score, password, date, loginPassword } from "../src/validation.mjs";
 import { digest } from "../src/security.mjs";
+import { budgetDecisionStatus } from "../src/modules/operations-common.mjs";
 const origin = "https://localhost:5173";
 const access = "a".repeat(43),
   refresh = "r".repeat(43);
@@ -77,6 +78,13 @@ test("password rejects short and bcrypt truncation inputs", () => {
 test("invalid calendar date rejected", () => {
   assert.throws(() => date("2026-02-30"));
   assert.equal(date("2026-12-16"), "2026-12-16");
+});
+test("budget decision thresholds distinguish normal, near, over and zero", () => {
+  assert.equal(budgetDecisionStatus(1000, 799), "NORMAL");
+  assert.equal(budgetDecisionStatus(1000, 800), "NEAR_LIMIT");
+  assert.equal(budgetDecisionStatus(1000, 1000), "NEAR_LIMIT");
+  assert.equal(budgetDecisionStatus(1000, 1001), "OVER_LIMIT");
+  assert.equal(budgetDecisionStatus(0, 0), "CALCULATION_UNAVAILABLE");
 });
 test("transaction commits only success and closes connection", async () => {
   const h = harness();
@@ -478,6 +486,55 @@ test("budget write is denied without function permission", async () => {
   const h = harness({ USER_ID: 2, USER_TYPE: "ADMIN" }, ["BUDGET_READ"]);
   await h.req("post", "/budgets", {}).expect(403);
   assert.ok(!h.calls.some((call) => call.sql.includes("create_budget")));
+});
+test("budget summary separates overall and filtered totals", async () => {
+  const h = harness(
+    { USER_ID: 2, USER_TYPE: "ADMIN" },
+    ["BUDGET_READ"],
+    (sql, binds) => {
+      if (sql.includes("COUNT(*) budget_count")) {
+        assert.ok(sql.includes("status='PENDING'"));
+        return { rows: [binds.q === null
+          ? { BUDGET_COUNT: 3, CURRENT_AMOUNT: 1000, APPROVED_EXPENSE: 800, BUDGET_BALANCE: 200, PENDING_COUNT: 2, PENDING_AMOUNT: 90, EXECUTION_RATE: 80 }
+          : { BUDGET_COUNT: 1, CURRENT_AMOUNT: 500, APPROVED_EXPENSE: 100, BUDGET_BALANCE: 400, PENDING_COUNT: 1, PENDING_AMOUNT: 40, EXECUTION_RATE: 20 }] };
+      }
+      return { rows: [] };
+    },
+  );
+  const response = await h.req("get", "/budgets/summary?q=연구").expect(200);
+  assert.equal(response.body.overall.CURRENT_AMOUNT, 1000);
+  assert.equal(response.body.overall.DECISION_STATUS, "NEAR_LIMIT");
+  assert.equal(response.body.filtered.CURRENT_AMOUNT, 500);
+  assert.equal(response.body.filtered.PENDING_AMOUNT, 40);
+  assert.equal(response.body.filtered.DECISION_STATUS, "NORMAL");
+});
+test("budget transaction filters combine and totals do not duplicate rows", async () => {
+  const h = harness(
+    { USER_ID: 2, USER_TYPE: "ADMIN" },
+    ["BUDGET_READ"],
+    (sql, binds) => {
+      if (sql.includes("FROM v_budget_transaction")) {
+        assert.equal(binds.type, "ALL");
+        assert.equal(binds.approval_status, "APPROVED");
+        assert.equal(binds.payment_status, "PAID");
+        assert.equal(binds.from_date, "2026-01-01");
+        assert.equal(binds.to_date, "2026-12-31");
+        assert.equal(binds.q, "강사");
+        return { rows: [
+          { TRANSACTION_ID: "INC-1", INCOME_AMOUNT: 1000, EXPENSE_AMOUNT: null },
+          { TRANSACTION_ID: "EXP-1", INCOME_AMOUNT: null, EXPENSE_AMOUNT: 300 },
+          { TRANSACTION_ID: "EXP-2", INCOME_AMOUNT: null, EXPENSE_AMOUNT: 200 },
+        ] };
+      }
+      if (sql.includes("FROM v_budget_cash_summary")) return { rows: [{ PROJECT_BUDGET_ID: 5 }] };
+      return { rows: [] };
+    },
+  );
+  const response = await h.req("get", "/budgets/5/transactions?approvalStatus=APPROVED&paymentStatus=PAID&from=2026-01-01&to=2026-12-31&q=강사").expect(200);
+  assert.equal(response.body.summary.TRANSACTION_COUNT, 3);
+  assert.equal(response.body.summary.INCOME_TOTAL, 1000);
+  assert.equal(response.body.summary.EXPENSE_TOTAL, 500);
+  assert.equal(response.body.summary.DIFFERENCE, 500);
 });
 
 test("anonymous guest lecture registration remains public and has no actor override", async () => {
