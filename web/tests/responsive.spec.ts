@@ -16,7 +16,7 @@ async function fit(page: Page) {
     );
     return [
       ...document.querySelectorAll(
-        "html,body,main,.table-scroll,.tabs,.action-toolbar,.budget-totals,.search-panel,dialog[open],.inline-budget-detail,.transaction-search,.cell-content",
+        "html,body,main,.table-scroll,.tabs,.action-toolbar,.budget-totals,.search-panel,dialog[open],.budget-dialog,.tx-tools,.cell-content",
       ),
     ]
       .filter((e) => e.clientWidth && e.scrollWidth > e.clientWidth + 1)
@@ -174,11 +174,13 @@ test("열 조절, 저장, 키보드, 자동 맞춤, 초기화", async ({ page })
 });
 test("7개 해상도와 125% 환산 폭에서 가로 넘침 없음", async ({ page }) => {
   await page.getByRole("button", { name: "상세 보기" }).first().click();
-  await expect(page.locator(".inline-budget-detail")).toBeVisible();
+  await expect(page.locator(".budget-dialog")).toBeVisible();
   for (const section of ["예산 수립", "예산 현황"]) {
     if (section === "예산 현황") {
+      await page.keyboard.press("Escape");
       await page.getByRole("tab", { name: section }).click();
       await expect(page.getByText("9,999,999,999,999원").first()).toBeVisible();
+      await page.getByRole("button",{name:"거래 보기"}).first().click();
     }
     for (const [w, h] of sizes)
       for (const zoom of [1, 1.25]) {
@@ -190,7 +192,7 @@ test("7개 해상도와 125% 환산 폭에서 가로 넘침 없음", async ({ pa
         await expect(
           page
             .getByRole("button", {
-              name: section === "예산 현황" ? "거래 보기" : "상세 닫기",
+              name: "닫기", exact:true,
             })
             .first(),
         ).toBeVisible();

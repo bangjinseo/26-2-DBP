@@ -605,3 +605,30 @@ test("survey response always uses logged-in student ownership", async () => {
   });
   await h.req("post", "/surveys/2/responses", { studentId: 999, actor: 999 }).expect(201);
 });
+
+test("transaction history scopes records to the budget and excludes professors", async () => {
+  const path="/budgets/5/transactions/EXP-42/history";
+  const user={USER_ID: 101,USER_TYPE:"ADMIN"};
+  const h=harness(user,["BUDGET_READ"],(sql, binds)=>{
+    if(sql.includes("expense_process_history")){
+      assert.deepEqual(binds,{budget:5,tx:42});
+      assert.match(sql,/project_budget_id=:budget/);
+      return {rows:[{ACTION_TYPE:"REJECTED",REASON:"사유"}]};
+    }
+    return {rows:[]};
+  });
+  const response=await h.req("get",path).expect(200);
+  assert.equal(response.body.items[0].REASON,"사유");
+  await harness(user,["BUDGET_READ"]).req("get",path).expect(404);
+  await harness({...user,USER_TYPE:"PROFESSOR"},["BUDGET_READ"]).req("get",path).expect(403);
+  await harness(user,["BUDGET_READ"]).req("post","/expenses/42/approve",{reason:"검토"}).expect(403);
+});
+test("approval records unpaid status in the same workflow call as the session actor", async () => {
+  const h=harness({USER_ID:101,USER_TYPE:"ADMIN"},["EXPENSE_PROCESS"]);
+  await h.req("post","/expenses/42/approve",{actor:4,reason:"확인"}).expect(200);
+  const workflow=h.calls.filter(c=>c.sql.includes("process_expense"));
+  assert.equal(workflow.length,1);
+  assert.equal(workflow[0].binds.actor,101);
+  assert.match(workflow[0].sql,/IF :action='APPROVED'[\s\S]*update_expense_payment\(:actor,:expense,'UNPAID'/);
+  await h.req("post","/expenses/42/reject",{reason:" "}).expect(400);
+});
