@@ -181,6 +181,14 @@ test("student cannot submit changes for another student", async () => {
 });
 test("student change actor comes from session and uses existing package", async () => {
   const h = harness(undefined, undefined, (sql, b) => {
+    if (sql.endsWith("FOR UPDATE")) {
+      assert.deepEqual(b, { student: 1, actor: 101 });
+      return { rows: [{ STUDENT_ID: 1 }] };
+    }
+    if (sql.includes("AS request_count")) {
+      assert.deepEqual(b, { student: 1 });
+      return { rows: [{ REQUEST_COUNT: 1 }] };
+    }
     assert.ok(sql.includes("student_topcit_workflow.request_student_change"));
     assert.equal(b.actor, 101);
     return { outBinds: { id: 40 } };
@@ -193,6 +201,30 @@ test("student change actor comes from session and uses existing package", async 
     })
     .expect(201);
   assert.equal(r.body.id, 40);
+  assert.match(h.calls.at(-3).sql, /FOR UPDATE$/);
+  assert.match(h.calls.at(-2).sql, /INTERVAL '14' DAY/);
+});
+test("student receives only the latest own change status and cannot open request details", async () => {
+  const h = harness(undefined, undefined, (sql, b) => {
+    assert.match(sql, /SELECT q\.request_status/);
+    assert.match(sql, /s\.user_id=:owner/);
+    assert.match(sql, /ORDER BY q\.requested_at DESC, q\.request_id DESC FETCH FIRST 1 ROW ONLY/);
+    assert.deepEqual(b, { owner: 101 });
+    return { rows: [{ REQUEST_STATUS: "PENDING" }] };
+  });
+  const r = await h.req("get", "/students/change-requests?status=APPROVED&page=3&userId=102").expect(200);
+  assert.deepEqual(r.body, { items: [{ REQUEST_STATUS: "PENDING" }], hasNext: false });
+  await h.req("get", "/students/change-requests/40").expect(403);
+});
+test("student submission quota returns the requested message without calling the package", async () => {
+  const h = harness(undefined, undefined, (sql) => {
+    if (sql.endsWith("FOR UPDATE")) return { rows: [{ STUDENT_ID: 1 }] };
+    assert.match(sql, /AS request_count/);
+    return { rows: [{ REQUEST_COUNT: 2 }] };
+  });
+  const r = await h.req("post", "/students/1/change-requests", { email: "x@example.com" }).expect(429);
+  assert.equal(r.body.error, "최근 14일 동안 변경 요청을 2회 신청했습니다.");
+  assert.deepEqual(h.events.slice(-2), ["rollback", "close"]);
 });
 test("student cannot write TOPCIT even with forged actor", async () => {
   const h = harness();

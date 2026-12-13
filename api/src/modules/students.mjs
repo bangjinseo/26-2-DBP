@@ -77,14 +77,26 @@ export function studentsRouter(db) {
     permit("STUDENT_SELF_READ", "STUDENT_MANAGE_READ"),
     async (req, res) => {
       const owner = scope(req.user);
+      if (owner !== null) {
+        const items = await db.transaction((c) =>
+          rows(
+            c,
+            `SELECT q.request_status FROM student_change_request q
+             JOIN student s ON s.student_id=q.student_id
+             WHERE s.user_id=:owner
+             ORDER BY q.requested_at DESC, q.request_id DESC FETCH FIRST 1 ROW ONLY`,
+            { owner },
+          ),
+        );
+        return res.json({ items, hasNext: false });
+      }
       res.json(
         await db.transaction(async (c) =>
           pageResult(
             await rows(
               c,
-              `SELECT q.*,s.student_name,s.student_no FROM student_change_request q JOIN student s ON s.student_id=q.student_id WHERE (:owner IS NULL OR s.user_id=:owner) AND (:status IS NULL OR q.request_status=:status) ORDER BY q.request_id DESC OFFSET :offset ROWS FETCH NEXT :limit ROWS ONLY`,
+              `SELECT q.*,s.student_name,s.student_no FROM student_change_request q JOIN student s ON s.student_id=q.student_id WHERE (:status IS NULL OR q.request_status=:status) ORDER BY q.request_id DESC OFFSET :offset ROWS FETCH NEXT :limit ROWS ONLY`,
               {
-                owner,
                 status: req.query.status
                   ? choice(req.query.status, [
                       "PENDING",
@@ -102,15 +114,15 @@ export function studentsRouter(db) {
   );
   r.get(
     "/change-requests/:id",
-    permit("STUDENT_SELF_READ", "STUDENT_MANAGE_READ"),
+    staff,
+    permit("STUDENT_MANAGE_READ"),
     async (req, res) => {
-      const owner = scope(req.user);
       res.json(
         await db.transaction(async (c) => {
           const q = await one(
             c,
-            `SELECT q.* FROM student_change_request q JOIN student s ON s.student_id=q.student_id WHERE q.request_id=:id AND (:owner IS NULL OR s.user_id=:owner)`,
-            { id: id(req.params.id), owner },
+            "SELECT * FROM student_change_request WHERE request_id=:id",
+            { id: id(req.params.id) },
           );
           ensure(q, 404, "요청이 없습니다.");
           return {
@@ -193,19 +205,30 @@ export function studentsRouter(db) {
         400,
         "학생 이메일은 100자 이하입니다.",
       );
-      const result = await db.transaction((c) =>
-        c.execute(
+      const actor = req.user.userId;
+      const student = req.user.studentId;
+      const sms = b.smsYn ? choice(b.smsYn, ["Y", "N"]) : null;
+      const result = await db.transaction(async (c) => {
+        // A fresh count after acquiring the student row lock includes any preceding submission.
+        const target = await one(
+          c,
+          "SELECT student_id FROM student WHERE student_id=:student AND user_id=:actor FOR UPDATE",
+          { student, actor },
+        );
+        ensure(target, 403, "본인 정보만 변경 요청할 수 있습니다.");
+        const { REQUEST_COUNT } = await one(
+          c,
+          `SELECT COUNT(*) AS request_count FROM student_change_request
+           WHERE student_id=:student
+             AND requested_at > CAST(SYSTIMESTAMP AS TIMESTAMP) - INTERVAL '14' DAY`,
+          { student },
+        );
+        ensure(REQUEST_COUNT < 2, 429, "최근 14일 동안 변경 요청을 2회 신청했습니다.");
+        return c.execute(
           "BEGIN student_topcit_workflow.request_student_change(:actor,:student,:mobile,:mail,:sms,:id); END;",
-          {
-            actor: req.user.userId,
-            student: req.user.studentId,
-            mobile,
-            mail,
-            sms: b.smsYn ? choice(b.smsYn, ["Y", "N"]) : null,
-            id: outNumber(),
-          },
-        ),
-      );
+          { actor, student, mobile, mail, sms, id: outNumber() },
+        );
+      });
       res.status(201).json({ id: result.outBinds.id });
     },
   );

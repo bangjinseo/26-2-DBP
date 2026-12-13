@@ -16,6 +16,7 @@ import { PortalPage } from "./pages/PortalPage";
 import { EditForm } from "./pages/Forms";
 import { BudgetPage } from "./pages/BudgetPage";
 import { ProfessorDashboardPage } from "./pages/ProfessorDashboardPage";
+import { StudentChangeRequestsPage } from "./pages/StudentChangeRequestsPage";
 import { LectureRequestPage } from "./pages/LectureRequestPage";
 import { LectureRequestAdminPage } from "./pages/LectureRequestAdminPage";
 import { EngagementPage, PublicLecturePage } from "./pages/EngagementPage";
@@ -145,8 +146,10 @@ export function App() {
   if (loading) return <LoadingState />;
   if (error) return <ErrorState message={error} onRetry={() => void init()} />;
   if (!user) return <Auth onLogin={setUser} />;
+  const student = user.role === "STUDENT";
   const groups = menuGroups.map(group => ({
     ...group,
+    label: student && group.id === "student-mgmt" ? "마이페이지" : group.label,
     items: group.items.filter(item => {
       if (item.id === "lecture-request") return user.role === "PROFESSOR";
       if (item.id === "lecture-review") return ["ADMIN", "MASTER"].includes(user.role);
@@ -154,7 +157,11 @@ export function App() {
         ? user.permissions.includes("PROFESSOR_REPORT_SELF")
         : ["ADMIN", "MASTER"].includes(user.role) && user.permissions.includes("PROFESSOR_REPORT_COMPARE");
       return user.role !== "PROFESSOR" || !["budget", "lectures", "attendance", "mileage"].includes(item.id);
-    }),
+    }).map(item => ({
+      ...item,
+      label: student && item.id === "students" ? "내 정보"
+        : student && item.id === "changes" ? "내 정보 변경요청" : item.label,
+    })),
   }));
   const available = groups.flatMap(group => group.items).filter((i) =>
     i.permissions.some((p) => user.permissions.includes(p)),
@@ -185,6 +192,8 @@ export function App() {
             <ProfessorDashboardPage key={user.userId} compare={user.role !== "PROFESSOR"} />
           ) : current === "budget" ? (
             <BudgetPage user={user} />
+          ) : current === "changes" && student ? (
+            <StudentChangeRequestsPage key={user.userId} user={user} />
           ) : ["programs", "lectures", "attendance", "mileage", "surveys"].includes(current) ? (
             <EngagementPage key={current} pageId={current} user={user} />
           ) : (
