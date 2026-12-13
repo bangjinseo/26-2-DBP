@@ -43,11 +43,13 @@ export function ProgramManagementPage({ user }: { user: User }) {
   const toast = useToast();
   const canManage = user.permissions.includes("LECTURE_MANAGE");
   const isEducation = category === "LECTURE_EDU";
+  // 강연·교육 유형에서는 프로그램 목록을 보여주지 않고 강연 목록을 기본으로 연다.
+  const activeSection = isEducation && section === "programs" ? "lectures" : section;
   const orderedCategories = useMemo(() => [...categories].sort((a, b) => categoryOrder.indexOf(a.CATEGORY_CODE) - categoryOrder.indexOf(b.CATEGORY_CODE)), [categories]);
 
   useEffect(() => { void request<{ items: Category[] }>("/programs/types").then((r) => setCategories(r.items)).catch((e) => setError(e.message)); }, []);
   useEffect(() => {
-    if (isEducation && section !== "programs") return;
+    if (isEducation) return;
     let live = true;
     setBusy(true); setError("");
     const params = new URLSearchParams({ page: String(page) });
@@ -130,8 +132,8 @@ export function ProgramManagementPage({ user }: { user: User }) {
   return <>
     <PageHeader title="프로그램 관리" description="사업단에서 운영하는 프로그램을 조회하고 관리합니다." />
     <Tabs items={[{ id: "ALL", label: "전체" }, ...orderedCategories.map((c) => ({ id: c.CATEGORY_CODE, label: c.CATEGORY_NAME }))]} active={category} onChange={(next) => { setCategory(next); setPage(1); setSection("programs"); }} />
-    {isEducation && <Tabs items={[{ id: "programs", label: "프로그램 목록" }, { id: "lectures", label: "강연 목록" }, ...(user.permissions.includes("LECTURE_REQUEST_REVIEW") ? [{ id: "requests", label: "강연 개설 신청 관리" }] : [])]} active={section} onChange={setSection} />}
-    {isEducation && section === "lectures" ? <EngagementPage pageId="lectures" user={user} /> : isEducation && section === "requests" ? <RequestList review /> : <>
+    {isEducation && <Tabs items={[{ id: "lectures", label: "강연 목록" }, ...(user.permissions.includes("LECTURE_REQUEST_REVIEW") ? [{ id: "requests", label: "강연 개설 신청 관리" }] : [])]} active={activeSection} onChange={setSection} />}
+    {isEducation && activeSection === "lectures" ? <EngagementPage pageId="lectures" user={user} /> : isEducation && activeSection === "requests" ? <RequestList review /> : <>
       <SearchPanel onSearch={search} active={!!query} onClear={clear}>
         <label>프로그램명 검색<input type="search" value={q} maxLength={100} onChange={(e) => setQ(e.target.value)} /></label>
         <label>운영 연도<input type="number" min={2000} max={2100} value={year} onChange={(e) => setYear(e.target.value)} /></label>
