@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import {
-  PageHeader, SearchPanel, ActionToolbar, DataTable, Tabs, Drawer, Pagination,
+  PageHeader, SearchPanel, ActionToolbar, DataTable, Tabs, Pagination,
   LoadingState, ErrorState, PermissionGuard, useToast, type User, type Column,
 } from "../components";
 import { request, mutate } from "../api";
@@ -10,6 +10,7 @@ type Row = Record<string, string | number | null>;
 type List = { items: Row[]; hasNext: boolean };
 type Meta = { projects: Row[]; items: Row[]; departments: Row[]; professors: Row[]; subjects: Row[] };
 type Summary = { overall: Row; filtered: Row };
+type TransactionResult = { transactions: Row[]; summary: Row; budget: Row };
 const emptyMeta: Meta = { projects: [], items: [], departments: [], professors: [], subjects: [] };
 const emptySummary: Summary = { overall: {}, filtered: {} };
 const won = (value: Row[string]) => value === null || value === undefined ? "미집계" : `₩${Number(value).toLocaleString("ko-KR")}`;
@@ -35,6 +36,9 @@ export function BudgetPage({ user }: { user: User }) {
   const [summary, setSummary] = useState<Summary>(emptySummary), [summaryBusy, setSummaryBusy] = useState(true);
   const [meta, setMeta] = useState<Meta>(emptyMeta), [selected, setSelected] = useState<Set<string | number>>(new Set());
   const [detail, setDetail] = useState<Row | null>(null), [transactions, setTransactions] = useState<Row[]>([]), [transactionSelection, setTransactionSelection] = useState<Set<string | number>>(new Set());
+  const [transactionSummary, setTransactionSummary] = useState<Row>({}), [detailSummary, setDetailSummary] = useState<Row>({}), [transactionQuery, setTransactionQuery] = useState("");
+  const [txType, setTxType] = useState("ALL"), [txApproval, setTxApproval] = useState("ALL"), [txPayment, setTxPayment] = useState("ALL");
+  const [txFrom, setTxFrom] = useState(""), [txTo, setTxTo] = useState(""), [txQ, setTxQ] = useState("");
   const [detailBusy, setDetailBusy] = useState(false), [form, setForm] = useState<FormSpec | null>(null);
   const [simulationAmount, setSimulationAmount] = useState(""), [simulations, setSimulations] = useState<Row[]>([]);
   const toast = useToast();
@@ -62,17 +66,18 @@ export function BudgetPage({ user }: { user: User }) {
     return () => { live = false; };
   }, [query, version]);
   useEffect(() => {
-    if (!detail) { setTransactions([]); return; }
+    if (!detail) { setTransactions([]); setTransactionSummary({}); setDetailSummary({}); return; }
     setDetailBusy(true);
-    void request<{ transactions: Row[] }>(`/budgets/${detail.PROJECT_BUDGET_ID}/transactions`)
-      .then((r) => setTransactions(r.transactions)).catch((e) => setError(e.message)).finally(() => setDetailBusy(false));
-  }, [detail, version]);
+    void request<TransactionResult>(`/budgets/${detail.PROJECT_BUDGET_ID}/transactions?${transactionQuery}`)
+      .then((r) => { setTransactions(r.transactions); setTransactionSummary(r.summary); setDetailSummary(r.budget || {}); })
+      .catch((e) => setError(e.message)).finally(() => setDetailBusy(false));
+  }, [detail, transactionQuery, version]);
 
   function reload(message?: string) { setVersion((v) => v + 1); setSelected(new Set()); if (message) toast(message); }
   function edit(title: string, path: string, method: string, fields: Field[], extra?: Record<string, unknown>) { setForm({ title, path, method, fields, extra }); }
   const selectedRows = data.items.filter((row) => {
     const key = row.PROJECT_BUDGET_ID ?? row.CHANGE_HISTORY_ID;
-    return key !== null && key !== undefined && selected.has(key);
+    return key !== null && key !== undefined && (selected.has(key) || selected.has(String(key)));
   });
   const one = selectedRows.length === 1 ? selectedRows[0] : null;
   const selectedTransaction = transactions.find((row) => transactionSelection.has(String(row.TRANSACTION_ID)));
@@ -103,12 +108,18 @@ export function BudgetPage({ user }: { user: User }) {
     ["ITEM_NAME", "예산항목"], ["CURRENT_AMOUNT", "현재 예산"], ["APPROVED_EXPENSE", "승인 지출"], ["BUDGET_BALANCE", "잔액"],
     ["EXECUTION_RATE", "집행률"], ["DECISION_STATUS", "판정"], ["DISPLAY_STATUS", "상태"],
   ].map(([key, header]) => ({ key, header, render: (row) => key.includes("AMOUNT") || ["APPROVED_EXPENSE", "BUDGET_BALANCE"].includes(key) ? won(row[key]) : key === "EXECUTION_RATE" ? (row[key] === null ? "계산 불가" : `${Number(row[key]).toFixed(1)}%`) : key === "DECISION_STATUS" ? <Decision status={row[key]} /> : value(row, key) }));
-  planningColumns.push({ key: "detail", header: "상세", render: (row) => <button onClick={() => setDetail(row)}>상세 보기</button> });
+  planningColumns.push({ key: "detail", header: "상세", render: (row) => {
+    const open = detail?.PROJECT_BUDGET_ID === row.PROJECT_BUDGET_ID;
+    return <button aria-expanded={open} aria-controls={`budget-detail-${row.PROJECT_BUDGET_ID}`} onClick={() => toggleDetail(row)}>{open ? "상세 닫기" : "상세 보기"}</button>;
+  } });
   const overviewColumns: Column<Row>[] = [
     ["ITEM_NAME", "예산항목"], ["CURRENT_AMOUNT", "현재 예산"], ["APPROVED_EXPENSE", "승인 지출"], ["BUDGET_BALANCE", "예산 잔액"],
     ["TOTAL_INCOME", "총수입"], ["ACTUAL_PAID", "실제 지급"], ["ACTUAL_CASH_BALANCE", "실제 자금 잔액"], ["EXECUTION_RATE", "집행률"], ["DECISION_STATUS", "판정"],
   ].map(([key, header]) => ({ key, header, render: (row) => key === "EXECUTION_RATE" ? (row[key] === null ? "계산 불가" : `${row[key]}%`) : key === "DECISION_STATUS" ? <Decision status={row[key]} /> : key === "ITEM_NAME" ? value(row, key) : won(row[key]) }));
-  overviewColumns.push({ key: "detail", header: "상세", render: (row) => <button onClick={() => setDetail(row)}>거래 보기</button> });
+  overviewColumns.push({ key: "detail", header: "상세", render: (row) => {
+    const open = detail?.PROJECT_BUDGET_ID === row.PROJECT_BUDGET_ID;
+    return <button aria-expanded={open} aria-controls={`budget-detail-${row.PROJECT_BUDGET_ID}`} onClick={() => toggleDetail(row)}>{open ? "상세 닫기" : "거래 보기"}</button>;
+  } });
   const historyColumns: Column<Row>[] = ["BUDGET_CODE", "BUDGET_NAME", "CHANGE_TYPE", "OLD_AMOUNT", "NEW_AMOUNT", "REASON", "CHANGER_NAME", "CHANGED_AT"].map((key) => ({ key, header: ({ BUDGET_CODE: "예산 코드", BUDGET_NAME: "예산명", CHANGE_TYPE: "변경 유형", OLD_AMOUNT: "변경 전", NEW_AMOUNT: "변경 후", REASON: "사유", CHANGER_NAME: "처리자", CHANGED_AT: "처리일시" } as Record<string, string>)[key], render: (row) => ["OLD_AMOUNT", "NEW_AMOUNT"].includes(key) ? won(row[key]) : value(row, key) }));
   const columns = tab === "overview" ? overviewColumns : tab === "history" ? historyColumns : planningColumns;
 
@@ -116,6 +127,62 @@ export function BudgetPage({ user }: { user: User }) {
     event.preventDefault(); const p = new URLSearchParams(); if (q) p.set("q", q); if (status) p.set("status", status); setQuery(p.toString()); setPage(1);
   }
   function simple(path: string, message: string, body: object) { void mutate(path, "POST", body).then(() => reload(message)).catch((e) => setError(e.message)); }
+  function toggleDetail(row: Row) {
+    const isOpen = detail?.PROJECT_BUDGET_ID === row.PROJECT_BUDGET_ID;
+    setDetail(isOpen ? null : row);
+    setTransactionSelection(new Set());
+  }
+  function searchTransactions(event: FormEvent) {
+    event.preventDefault();
+    const params = new URLSearchParams({ type: txType, approvalStatus: txApproval, paymentStatus: txPayment });
+    if (txFrom) params.set("from", txFrom);
+    if (txTo) params.set("to", txTo);
+    if (txQ) params.set("q", txQ);
+    setTransactionQuery(params.toString());
+    setTransactionSelection(new Set());
+  }
+  function renderBudgetDetail(row: Row) {
+    const cash = Object.keys(detailSummary).length ? detailSummary : row;
+    const detailName = String(row.BUDGET_NAME ?? row.ITEM_NAME ?? "예산");
+    return <section id={`budget-detail-${row.PROJECT_BUDGET_ID}`} className="inline-budget-detail" aria-label={`${detailName} 거래 상세`}>
+      <h2>{detailName} 상세</h2>
+      <dl className="detail-grid budget-detail-summary">
+        <dt>현재 예산</dt><dd>{won(cash.CURRENT_AMOUNT)}</dd>
+        <dt>승인 지출</dt><dd>{won(cash.APPROVED_EXPENSE)}</dd>
+        <dt>예산 잔액</dt><dd>{won(cash.BUDGET_BALANCE)}</dd>
+        <dt>총수입</dt><dd>{won(cash.TOTAL_INCOME)}</dd>
+        <dt>실제 지급</dt><dd>{won(cash.ACTUAL_PAID)}</dd>
+        <dt>실제 자금 잔액</dt><dd>{won(cash.ACTUAL_CASH_BALANCE)}</dd>
+        <dt>집행률</dt><dd>{cash.EXECUTION_RATE === null || cash.EXECUTION_RATE === undefined ? "계산 불가" : `${Number(cash.EXECUTION_RATE).toFixed(1)}%`}</dd>
+        <dt>판정</dt><dd><Decision status={cash.DECISION_STATUS} /></dd>
+      </dl>
+      <form className="transaction-search" onSubmit={searchTransactions}>
+        <label>거래 유형<select value={txType} onChange={(e) => setTxType(e.target.value)}><option value="ALL">전체</option><option value="INCOME">수입</option><option value="EXPENSE">지출</option></select></label>
+        <label>승인 상태<select value={txApproval} onChange={(e) => setTxApproval(e.target.value)}><option value="ALL">전체</option>{["PENDING", "APPROVED", "REJECTED", "CANCELLED", "RECEIVED"].map((s) => <option key={s}>{s}</option>)}</select></label>
+        <label>지급 상태<select value={txPayment} onChange={(e) => setTxPayment(e.target.value)}><option value="ALL">전체</option>{["UNTRACKED", "UNPAID", "PAID", "RECEIVED"].map((s) => <option key={s}>{s}</option>)}</select></label>
+        <label>시작일<input type="date" value={txFrom} onChange={(e) => setTxFrom(e.target.value)} /></label>
+        <label>종료일<input type="date" value={txTo} onChange={(e) => setTxTo(e.target.value)} /></label>
+        <label>거래 검색<input value={txQ} onChange={(e) => setTxQ(e.target.value)} maxLength={100} placeholder="ID·세목·담당자·내용" /></label>
+        <button type="submit">조회</button>
+      </form>
+      <div className="transaction-result-summary" aria-label="조회 결과 합계">
+        <strong>조회 결과</strong><span>수입 {won(transactionSummary.INCOME_TOTAL)}</span><span>지출 {won(transactionSummary.EXPENSE_TOTAL)}</span><span>차액 {won(transactionSummary.DIFFERENCE)}</span><span>{Number(transactionSummary.TRANSACTION_COUNT || 0).toLocaleString("ko-KR")}건</span>
+        <small>전체 예산 잔액과 다른, 현재 조회 조건의 거래 합계입니다.</small>
+      </div>
+      <ActionToolbar><strong>통합 거래 {transactions.length}건</strong>
+        {selectedTransaction && process && String(selectedTransaction.TRANSACTION_ID).startsWith("EXP-") && selectedTransaction.APPROVAL_STATUS === "PENDING" && <><button onClick={() => simple(`/expenses/${String(selectedTransaction.TRANSACTION_ID).slice(4)}/approve`, "지출을 승인했습니다.", { reason: "관리자 승인" })}>승인</button><button onClick={() => simple(`/expenses/${String(selectedTransaction.TRANSACTION_ID).slice(4)}/reject`, "지출을 반려했습니다.", { reason: "관리자 반려" })}>반려</button></>}
+        {selectedTransaction && process && String(selectedTransaction.TRANSACTION_ID).startsWith("EXP-") && selectedTransaction.APPROVAL_STATUS === "APPROVED" && selectedTransaction.PAYMENT_STATUS !== "PAID" && <button onClick={() => simple(`/expenses/${String(selectedTransaction.TRANSACTION_ID).slice(4)}/pay`, "지급 완료로 처리했습니다.", { reason: "지급 확인" })}>지급 완료</button>}
+        {selectedTransaction && manage && String(selectedTransaction.TRANSACTION_ID).startsWith("INC-") && selectedTransaction.APPROVAL_STATUS === "PENDING" && <button onClick={() => simple(`/incomes/${String(selectedTransaction.TRANSACTION_ID).slice(4)}/receive`, "입금 완료로 처리했습니다.", { reason: "입금 확인" })}>입금 완료</button>}
+      </ActionToolbar>
+      {detailBusy ? <LoadingState /> : transactions.length ? <DataTable<Row> rows={transactions} rowKey={(r) => String(r.TRANSACTION_ID)} selectedKeys={transactionSelection} onSelectionChange={(keys) => setTransactionSelection(new Set([...keys].slice(-1)))} columns={[
+        { key: "id", header: "거래 ID", render: (r) => value(r, "TRANSACTION_ID") }, { key: "date", header: "거래일", render: (r) => dateOnly(r.TRANSACTION_DATE) },
+        { key: "type", header: "구분", render: (r) => value(r, "TRANSACTION_TYPE") }, { key: "detail", header: "세목", render: (r) => value(r, "DETAIL_ITEM") },
+        { key: "manager", header: "담당자", render: (r) => value(r, "MANAGER_NAME") }, { key: "description", header: "내용", render: (r) => value(r, "TRANSACTION_DESCRIPTION") },
+        { key: "income", header: "수입", render: (r) => won(r.INCOME_AMOUNT) }, { key: "expense", header: "지출", render: (r) => won(r.EXPENSE_AMOUNT) },
+        { key: "status", header: "승인/지급 상태", render: (r) => `${value(r, "APPROVAL_STATUS")} / ${value(r, "PAYMENT_STATUS")}` },
+      ]} /> : <p className="state">현재 조회 조건에 해당하는 거래가 없습니다.</p>}
+    </section>;
+  }
 
   return <>
     <PageHeader title="예산 수립 및 집행 관리" description="예산 수립부터 지출 승인, 수입·지급, 시뮬레이션과 변경 이력을 한 화면에서 처리합니다." />
@@ -147,7 +214,7 @@ export function BudgetPage({ user }: { user: User }) {
         <button disabled={!one} onClick={() => one && edit("부서 이관", "/budgets/transfer-department", "POST", [{ name: "sourceBudgetId", label: "원본 예산 ID", type: "number", value: fieldValue(one.PROJECT_BUDGET_ID) }, { name: "departmentId", label: "이관 받을 부서", type: "number", options: option(meta.departments, "DEPARTMENT_ID", "DEPARTMENT_NAME") }, { name: "amount", label: "이관 금액", type: "number", min: 0 }, reason])}>부서 이관</button>
       </PermissionGuard>}
       {tab === "expenses" && <>
-        <button disabled={!one} onClick={() => one && setDetail(one)}>선택 예산 거래 조회</button>
+        <button disabled={!one} onClick={() => one && toggleDetail(one)}>선택 예산 거래 조회</button>
         {submit && <button onClick={() => edit("지출 신청", "/expenses", "POST", expenseFields())}>지출 신청</button>}
         {manage && <button onClick={() => edit("수입 등록", "/incomes", "POST", [
           { name: "projectBudgetId", label: "예산", type: "number", options: option(data.items, "PROJECT_BUDGET_ID", "BUDGET_NAME") }, { name: "incomeDate", label: "입금일", type: "date", value: new Date().toISOString().slice(0, 10) },
@@ -166,23 +233,14 @@ export function BudgetPage({ user }: { user: User }) {
         { key: "confirm", header: "확정", render: (r) => <button disabled={Number(r.AFTER_BALANCE) < 0 || !submit} onClick={() => { setSimulationAmount(String(r.EXPECTED_AMOUNT)); setDetail(data.items.find((b) => b.PROJECT_BUDGET_ID === r.PROJECT_BUDGET_ID) || null); edit("비교안 지출 신청 확정", "/budget-simulations/confirm", "POST", expenseFields(true), { projectBudgetId: r.PROJECT_BUDGET_ID, amount: r.EXPECTED_AMOUNT }); }}>PENDING 지출로 등록</button> },
       ]} />
     </section>}
-    {tab !== "simulation" && (error ? <ErrorState message={error} onRetry={() => reload()} /> : busy ? <LoadingState /> : <DataTable<Row> rows={data.items} columns={columns} rowKey={(r) => String(r.PROJECT_BUDGET_ID ?? r.CHANGE_HISTORY_ID)} selectedKeys={!["overview", "history"].includes(tab) ? selected : undefined} onSelectionChange={!["overview", "history"].includes(tab) ? setSelected : undefined} />)}
+    {tab !== "simulation" && (error ? <ErrorState message={error} onRetry={() => reload()} /> : busy ? <LoadingState /> : <DataTable<Row>
+      rows={data.items} columns={columns} rowKey={(r) => String(r.PROJECT_BUDGET_ID ?? r.CHANGE_HISTORY_ID)}
+      selectedKeys={!["overview", "history"].includes(tab) ? selected : undefined}
+      onSelectionChange={!["overview", "history"].includes(tab) ? setSelected : undefined}
+      expandedKey={detail ? String(detail.PROJECT_BUDGET_ID) : null}
+      renderExpandedRow={!["history"].includes(tab) ? renderBudgetDetail : undefined}
+    />)}
     {!["overview", "simulation"].includes(tab) && <Pagination page={page} hasNext={data.hasNext} onChange={setPage} />}
-    <Drawer open={!!detail} title={`${detail?.BUDGET_NAME ?? detail?.ITEM_NAME ?? "예산"} 거래 상세`} onClose={() => { setDetail(null); setTransactionSelection(new Set()); }}>
-      {detail && <dl className="detail-grid"><dt>현재 예산</dt><dd>{won(detail.CURRENT_AMOUNT)}</dd><dt>승인 지출</dt><dd>{won(detail.APPROVED_EXPENSE)}</dd><dt>예산 잔액</dt><dd>{won(detail.BUDGET_BALANCE)}</dd><dt>실제 자금 잔액</dt><dd>{won(detail.ACTUAL_CASH_BALANCE)}</dd></dl>}
-      <ActionToolbar><strong>통합 거래 {transactions.length}건</strong>
-        {selectedTransaction && process && String(selectedTransaction.TRANSACTION_ID).startsWith("EXP-") && selectedTransaction.APPROVAL_STATUS === "PENDING" && <><button onClick={() => simple(`/expenses/${String(selectedTransaction.TRANSACTION_ID).slice(4)}/approve`, "지출을 승인했습니다.", { reason: "관리자 승인" })}>승인</button><button onClick={() => simple(`/expenses/${String(selectedTransaction.TRANSACTION_ID).slice(4)}/reject`, "지출을 반려했습니다.", { reason: "관리자 반려" })}>반려</button></>}
-        {selectedTransaction && process && String(selectedTransaction.TRANSACTION_ID).startsWith("EXP-") && selectedTransaction.APPROVAL_STATUS === "APPROVED" && selectedTransaction.PAYMENT_STATUS !== "PAID" && <button onClick={() => simple(`/expenses/${String(selectedTransaction.TRANSACTION_ID).slice(4)}/pay`, "지급 완료로 처리했습니다.", { reason: "지급 확인" })}>지급 완료</button>}
-        {selectedTransaction && manage && String(selectedTransaction.TRANSACTION_ID).startsWith("INC-") && selectedTransaction.APPROVAL_STATUS === "PENDING" && <button onClick={() => simple(`/incomes/${String(selectedTransaction.TRANSACTION_ID).slice(4)}/receive`, "입금 완료로 처리했습니다.", { reason: "입금 확인" })}>입금 완료</button>}
-      </ActionToolbar>
-      {detailBusy ? <LoadingState /> : <DataTable<Row> rows={transactions} rowKey={(r) => String(r.TRANSACTION_ID)} selectedKeys={transactionSelection} onSelectionChange={(keys) => setTransactionSelection(new Set([...keys].slice(-1)))} columns={[
-        { key: "id", header: "거래 ID", render: (r) => value(r, "TRANSACTION_ID") }, { key: "date", header: "거래일", render: (r) => dateOnly(r.TRANSACTION_DATE) },
-        { key: "type", header: "구분", render: (r) => value(r, "TRANSACTION_TYPE") }, { key: "detail", header: "세목", render: (r) => value(r, "DETAIL_ITEM") },
-        { key: "manager", header: "담당자", render: (r) => value(r, "MANAGER_NAME") }, { key: "description", header: "내용", render: (r) => value(r, "TRANSACTION_DESCRIPTION") },
-        { key: "income", header: "수입", render: (r) => won(r.INCOME_AMOUNT) }, { key: "expense", header: "지출", render: (r) => won(r.EXPENSE_AMOUNT) },
-        { key: "status", header: "승인/지급 상태", render: (r) => `${value(r, "APPROVAL_STATUS")} / ${value(r, "PAYMENT_STATUS")}` },
-      ]} />}
-    </Drawer>
     {form && <EditForm spec={form} onClose={() => setForm(null)} onSaved={() => { setForm(null); reload("저장되었습니다."); }} />}
   </>;
 }

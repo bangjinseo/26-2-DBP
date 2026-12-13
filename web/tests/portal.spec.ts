@@ -101,10 +101,19 @@ async function mock(page: Page, user: unknown = student) {
       };
     } else if (u.pathname === "/api/budgets/meta") {
       body = { projects: [], items: [], departments: [], professors: [], subjects: [] };
+    } else if (u.pathname === "/api/budgets/summary") {
+      const summary = { CURRENT_AMOUNT: 10000000, APPROVED_EXPENSE: 8000000, BUDGET_BALANCE: 2000000, EXECUTION_RATE: 80, PENDING_COUNT: 2, PENDING_AMOUNT: 500000, DECISION_STATUS: "NEAR_LIMIT" };
+      body = { overall: summary, filtered: summary };
     } else if (u.pathname === "/api/budgets") {
       body = {
-        items: [{ PROJECT_BUDGET_ID: 1, BUDGET_CODE: "B-001", BUDGET_NAME: "강연 운영 예산", PROJECT_NAME: "SW중심대학", DEPARTMENT_NAME: "사업단", ITEM_NAME: "학생인건비", CURRENT_AMOUNT: 10000000, APPROVED_EXPENSE: 3000000, BUDGET_BALANCE: 7000000, EXECUTION_RATE: 30, DISPLAY_STATUS: "OPEN" }],
+        items: [{ PROJECT_BUDGET_ID: 1, BUDGET_CODE: "B-001", BUDGET_NAME: "강연 운영 예산", PROJECT_NAME: "SW중심대학", DEPARTMENT_NAME: "사업단", ITEM_NAME: "학생인건비", CURRENT_AMOUNT: 10000000, APPROVED_EXPENSE: 8000000, BUDGET_BALANCE: 2000000, EXECUTION_RATE: 80, DECISION_STATUS: "NEAR_LIMIT", DISPLAY_STATUS: "OPEN" }],
         hasNext: false,
+      };
+    } else if (u.pathname === "/api/budgets/1/transactions") {
+      body = {
+        budget: { PROJECT_BUDGET_ID: 1, CURRENT_AMOUNT: 10000000, APPROVED_EXPENSE: 8000000, BUDGET_BALANCE: 2000000, TOTAL_INCOME: 12000000, ACTUAL_PAID: 5000000, ACTUAL_CASH_BALANCE: 7000000, EXECUTION_RATE: 80, DECISION_STATUS: "NEAR_LIMIT" },
+        transactions: [{ TRANSACTION_ID: "EXP-1", TRANSACTION_DATE: "2026-12-01", TRANSACTION_TYPE: "EXPENSE", DETAIL_ITEM: "강사료", MANAGER_NAME: "교수", TRANSACTION_DESCRIPTION: "특강 강사료", INCOME_AMOUNT: null, EXPENSE_AMOUNT: 3000000, APPROVAL_STATUS: "APPROVED", PAYMENT_STATUS: "PAID" }],
+        summary: { TRANSACTION_COUNT: 1, INCOME_TOTAL: null, EXPENSE_TOTAL: 3000000, DIFFERENCE: null },
       };
     } else if (u.pathname === "/api/lectures") {
       body = {
@@ -265,6 +274,12 @@ test("integrated budget and lecture workspaces use the common portal shell", asy
   await page.getByRole("button", { name: "예산 수립 및 집행", exact: true }).click();
   await expect(page.getByRole("heading", { name: "예산 수립 및 집행 관리" })).toBeVisible();
   await expect(page.getByRole("cell", { name: "B-001" })).toBeVisible();
+  await expect(page.getByText("승인 대기 2건")).toBeVisible();
+  await page.getByRole("button", { name: "상세 보기" }).click();
+  await expect(page.getByRole("region", { name: "강연 운영 예산 거래 상세" })).toBeVisible();
+  await expect(page.getByRole("cell", { name: "특강 강사료" })).toBeVisible();
+  await page.getByRole("button", { name: "상세 닫기" }).click();
+  await expect(page.getByRole("region", { name: "강연 운영 예산 거래 상세" })).toHaveCount(0);
   await page.getByRole("button", { name: "강연", exact: true }).click();
   await expect(page.getByRole("heading", { name: "강연 관리" })).toBeVisible();
   await expect(page.getByRole("cell", { name: "Oracle 실무 특강" })).toBeVisible();

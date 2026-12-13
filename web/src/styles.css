@@ -287,6 +287,42 @@ th {
 tbody tr:hover {
   background: #fafbfc;
 }
+.expanded-table-row > td {
+  padding: 0;
+  background: #fbfcfd;
+  white-space: normal;
+}
+.inline-budget-detail {
+  padding: 20px;
+  border-top: 2px solid #334b63;
+  border-bottom: 1px solid #cbd1d8;
+}
+.inline-budget-detail h2 {
+  margin-top: 0;
+}
+.budget-detail-summary {
+  grid-template-columns: repeat(4, minmax(100px, auto) minmax(120px, 1fr));
+}
+.transaction-search {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin: 18px 0 10px;
+  padding: 14px;
+  background: #f3f5f7;
+}
+.transaction-result-summary {
+  display: flex;
+  align-items: center;
+  gap: 10px 18px;
+  flex-wrap: wrap;
+  padding: 10px 0;
+  border-bottom: 1px solid #dce0e5;
+}
+.transaction-result-summary small {
+  color: #68717c;
+}
 .pagination {
   display: flex;
   justify-content: center;
@@ -460,6 +496,13 @@ dd {
     height: 0;
     border-left: 0;
     border-top: 1px solid #cfd5dc;
+  }
+  .budget-detail-summary {
+    grid-template-columns: 110px 1fr;
+  }
+  .transaction-search label {
+    width: 100%;
+    justify-content: space-between;
   }
   .drawer {
     width: 95vw;

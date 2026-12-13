@@ -508,6 +508,34 @@ test("budget summary separates overall and filtered totals", async () => {
   assert.equal(response.body.filtered.PENDING_AMOUNT, 40);
   assert.equal(response.body.filtered.DECISION_STATUS, "NORMAL");
 });
+test("budget transaction filters combine and totals do not duplicate rows", async () => {
+  const h = harness(
+    { USER_ID: 2, USER_TYPE: "ADMIN" },
+    ["BUDGET_READ"],
+    (sql, binds) => {
+      if (sql.includes("FROM v_budget_transaction")) {
+        assert.equal(binds.type, "ALL");
+        assert.equal(binds.approval_status, "APPROVED");
+        assert.equal(binds.payment_status, "PAID");
+        assert.equal(binds.from_date, "2026-01-01");
+        assert.equal(binds.to_date, "2026-12-31");
+        assert.equal(binds.q, "강사");
+        return { rows: [
+          { TRANSACTION_ID: "INC-1", INCOME_AMOUNT: 1000, EXPENSE_AMOUNT: null },
+          { TRANSACTION_ID: "EXP-1", INCOME_AMOUNT: null, EXPENSE_AMOUNT: 300 },
+          { TRANSACTION_ID: "EXP-2", INCOME_AMOUNT: null, EXPENSE_AMOUNT: 200 },
+        ] };
+      }
+      if (sql.includes("FROM v_budget_cash_summary")) return { rows: [{ PROJECT_BUDGET_ID: 5 }] };
+      return { rows: [] };
+    },
+  );
+  const response = await h.req("get", "/budgets/5/transactions?approvalStatus=APPROVED&paymentStatus=PAID&from=2026-01-01&to=2026-12-31&q=강사").expect(200);
+  assert.equal(response.body.summary.TRANSACTION_COUNT, 3);
+  assert.equal(response.body.summary.INCOME_TOTAL, 1000);
+  assert.equal(response.body.summary.EXPENSE_TOTAL, 500);
+  assert.equal(response.body.summary.DIFFERENCE, 500);
+});
 
 test("anonymous guest lecture registration remains public and has no actor override", async () => {
   const h = harness(undefined, undefined, (sql, binds) => {

@@ -1,5 +1,6 @@
 import {
   createContext,
+  Fragment,
   useContext,
   useEffect,
   useId,
@@ -217,6 +218,8 @@ export function DataTable<T>({
   caption = "조회 결과",
   selectedKeys,
   onSelectionChange,
+  expandedKey,
+  renderExpandedRow,
 }: {
   columns: Column<T>[];
   rows: T[];
@@ -224,6 +227,8 @@ export function DataTable<T>({
   caption?: string;
   selectedKeys?: Set<string | number>;
   onSelectionChange?: (keys: Set<string | number>) => void;
+  expandedKey?: string | number | null;
+  renderExpandedRow?: (row: T) => ReactNode;
 }) {
   const selectable = selectedKeys !== undefined && onSelectionChange;
   const keys = rows.map(rowKey);
@@ -262,15 +267,17 @@ export function DataTable<T>({
           </tr>
         </thead>
         <tbody>
-          {rows.map((r) => (
-            <tr key={rowKey(r)}>
+          {rows.map((r) => {
+            const key = rowKey(r);
+            return <Fragment key={key}>
+            <tr>
               {selectable && (
                 <td>
                   <input
                     type="checkbox"
-                    aria-label={`${rowKey(r)} 선택`}
-                    checked={selectedKeys!.has(rowKey(r))}
-                    onChange={(event) => toggle(rowKey(r), event.target.checked)}
+                    aria-label={`${key} 선택`}
+                    checked={selectedKeys!.has(key)}
+                    onChange={(event) => toggle(key, event.target.checked)}
                   />
                 </td>
               )}
@@ -278,7 +285,13 @@ export function DataTable<T>({
                 <td key={c.key}>{c.render(r)}</td>
               ))}
             </tr>
-          ))}
+            {expandedKey === key && renderExpandedRow && (
+              <tr className="expanded-table-row">
+                <td colSpan={columns.length + (selectable ? 1 : 0)}>{renderExpandedRow(r)}</td>
+              </tr>
+            )}
+            </Fragment>;
+          })}
         </tbody>
       </table>
     </div>

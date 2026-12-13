@@ -130,25 +130,53 @@ export function budgetsRouter(db) {
 
   r.get("/:id/transactions", async (req, res) => {
     const type = choice(String(req.query.type || "ALL").toUpperCase(), ["ALL", "INCOME", "EXPENSE"]);
-    const status = choice(String(req.query.status || "ALL").toUpperCase(), ["ALL", "APPROVED", "PENDING", "REJECTED", "PAID", "RECEIVED"]);
+    const status = choice(String(req.query.status || "ALL").toUpperCase(), ["ALL", "APPROVED", "PENDING", "REJECTED", "CANCELLED", "UNTRACKED", "UNPAID", "PAID", "RECEIVED"]);
+    const approvalStatus = choice(String(req.query.approvalStatus || "ALL").toUpperCase(), ["ALL", "PENDING", "APPROVED", "REJECTED", "CANCELLED", "RECEIVED"]);
+    const paymentStatus = choice(String(req.query.paymentStatus || "ALL").toUpperCase(), ["ALL", "UNTRACKED", "UNPAID", "PAID", "RECEIVED"]);
     const q = optionalText(req.query.q, 100)?.toUpperCase() || null;
-    const transactions = await db.transaction((c) => rows(c,
-      `SELECT transaction_id,project_budget_id,transaction_date,transaction_type,detail_item,manager_name,
-              transaction_description,income_amount,expense_amount,approval_status,payment_status
-         FROM v_budget_transaction
-        WHERE project_budget_id=:budget AND (:type='ALL' OR transaction_type=:type)
-          AND (:status='ALL' OR approval_status=:status OR payment_status=:status)
-          AND (:from_date IS NULL OR transaction_date>=TO_DATE(:from_date,'YYYY-MM-DD'))
-          AND (:to_date IS NULL OR transaction_date<TO_DATE(:to_date,'YYYY-MM-DD')+1)
-          AND (:q IS NULL OR UPPER(transaction_id) LIKE :like_q OR UPPER(detail_item) LIKE :like_q
-               OR UPPER(manager_name) LIKE :like_q OR UPPER(transaction_description) LIKE :like_q)
-        ORDER BY transaction_date DESC,transaction_id DESC`, {
-        budget: id(req.params.id), type, status,
-        from_date: bindDate(req.query.from, "시작일"), to_date: bindDate(req.query.to, "종료일"),
-        q, like_q: `%${q || ""}%`,
+    const budget = id(req.params.id);
+    const result = await db.transaction(async (c) => ({
+      transactions: await rows(c,
+        `SELECT transaction_id,project_budget_id,transaction_date,transaction_type,detail_item,manager_name,
+                transaction_description,income_amount,expense_amount,approval_status,payment_status
+           FROM v_budget_transaction
+          WHERE project_budget_id=:budget AND (:type='ALL' OR transaction_type=:type)
+            AND (:status='ALL' OR approval_status=:status OR payment_status=:status)
+            AND (:approval_status='ALL' OR approval_status=:approval_status)
+            AND (:payment_status='ALL' OR payment_status=:payment_status)
+            AND (:from_date IS NULL OR transaction_date>=TO_DATE(:from_date,'YYYY-MM-DD'))
+            AND (:to_date IS NULL OR transaction_date<TO_DATE(:to_date,'YYYY-MM-DD')+1)
+            AND (:q IS NULL OR UPPER(transaction_id) LIKE :like_q OR UPPER(detail_item) LIKE :like_q
+                 OR UPPER(manager_name) LIKE :like_q OR UPPER(transaction_description) LIKE :like_q)
+          ORDER BY transaction_date DESC,transaction_id DESC`, {
+          budget, type, status, approval_status: approvalStatus, payment_status: paymentStatus,
+          from_date: bindDate(req.query.from, "시작일"), to_date: bindDate(req.query.to, "종료일"),
+          q, like_q: `%${q || ""}%`,
+        }),
+      budget: (await rows(c,
+        `SELECT project_budget_id,current_amount,approved_expense,budget_balance,total_income,actual_paid,
+                actual_cash_balance,execution_rate,income_data_count,payment_data_count,
+                CASE WHEN current_amount=0 THEN 'CALCULATION_UNAVAILABLE'
+                     WHEN approved_expense>current_amount THEN 'OVER_LIMIT'
+                     WHEN execution_rate>=80 THEN 'NEAR_LIMIT'
+                     ELSE 'NORMAL' END decision_status
+           FROM v_budget_cash_summary WHERE project_budget_id=:budget`, { budget }))[0],
+    }));
+    const { transactions } = result;
+    const income = transactions.filter((row) => row.INCOME_AMOUNT !== null && row.INCOME_AMOUNT !== undefined);
+    const expense = transactions.filter((row) => row.EXPENSE_AMOUNT !== null && row.EXPENSE_AMOUNT !== undefined);
+    const incomeTotal = income.length ? income.reduce((sum, row) => sum + Number(row.INCOME_AMOUNT), 0) : null;
+    const expenseTotal = expense.length ? expense.reduce((sum, row) => sum + Number(row.EXPENSE_AMOUNT), 0) : null;
+    res.json({
+      transactions,
+      budget: result.budget,
+      summary: {
+        TRANSACTION_COUNT: transactions.length,
+        INCOME_TOTAL: incomeTotal,
+        EXPENSE_TOTAL: expenseTotal,
+        DIFFERENCE: incomeTotal === null || expenseTotal === null ? null : incomeTotal - expenseTotal,
       },
-    ));
-    res.json({ transactions });
+    });
   });
 
   r.post("/", permit("BUDGET_MANAGE"), async (req, res) => {
