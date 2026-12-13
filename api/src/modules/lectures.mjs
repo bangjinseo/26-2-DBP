@@ -32,6 +32,7 @@ export function publicLecturesRouter(db) {
   });
 
   r.post("/lectures/:id/registrations", optionalAuthenticated(db), async (req, res) => {
+    ensure(req.user?.role !== "PROFESSOR", 403, "교수는 담당 강연만 조회할 수 있습니다.");
     const lecture = id(req.params.id);
     const kind = choice(req.body.participantType || (req.user?.role === "STUDENT" ? "STUDENT" : "GUEST"), ["STUDENT", "GUEST"]);
     const result = await db.transaction((c) => {

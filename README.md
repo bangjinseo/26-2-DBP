@@ -356,3 +356,82 @@ DDL은 암묵적으로 커밋되므로 전체 생성 스크립트는 빈 전용 
 - 통합 실행 원문: `verification/integrated-oracle-validation-2026-10-27.txt`에 저장함
 - 2026-11-20에 추가한 수입·실제 지급 마이그레이션과 API는 정적 검사를 통과함. 로컬 Podman `gvproxy` 시작 오류로 인해 `sql/09_budget_cashflow_tests.sql`의 Oracle 실행 결과는 아직 확정하지 않음.
 - 2026-12-11 예산 운영 패키지·쓰기 API·운영 화면은 정적 검사를 통과함. Podman VM 미연결로 `sql/11_budget_operations_tests.sql`의 Oracle 실행 결과는 아직 확정하지 않음.
+
+## 교수 성과·예산
+
+기존 인증·강연·예산·만족도 스키마에 `sql/14_professor_reporting.sql`을 스크립트로 실행한 뒤 API와 웹을 다시 시작한다. **프로그램 운영 → 교수 성과·예산**에서 조회한다.
+
+- 교수는 `PROFESSOR_REPORT_SELF`와 `lecture_professor_user`의 본인 계정 연결이 필요하다. 강연은 해당 교수의 강연만 보인다. 계정 연결이 없으면 빈 목록을 반환한다.
+- 사업 담당자는 지출 이력에서 추론하지 않는다. 관리자가 확인한 교수와 사업만 아래 바인드에 넣어 등록하고 확인 후 커밋한다. 사업 안의 삭제되지 않은 예산 전체가 조회 범위다.
+- 일반관리자와 마스터는 `PROFESSOR_REPORT_COMPARE`로 교수별 비교가 가능하다. 교수에게 기존 전체 예산 권한이나 출석 처리 권한을 부여하지 않는다.
+
+```sql
+INSERT INTO professor_project (professor_id, project_id)
+VALUES (:professor_id, :project_id);
+```
+
+| GET 경로 | 결과 |
+| --- | --- |
+| `/api/professor-dashboard` | summary, lectures, budgets. 선택 조건은 professorId, from, to (YYYY-MM-DD, 양 끝 포함) |
+| `/api/professor-dashboard/lectures/:id` | 강연, 유효 신청자의 구분·출석 상태와 문항별 점수 평균. 연락처는 제외 |
+| `/api/professor-dashboard/budgets/:id` | 단일 예산과 전체 기간 승인 지출 |
+
+다른 교수의 범위를 지정하면 403을 반환한다. 강연 시작일로 필터링하고 취소 강연은 요약에서 제외한다. 미출석은 반려 또는 종료 후 출석 기록이 없는 신청자다. 만족도는 완료 응답의 활성 점수 문항 전체 평균이다. 예산은 기간이 겹치는 현재 배정액, 지출은 기간 내 승인 건의 지출일 기준이다. 집행률은 승인 지출 ÷ 배정액 × 100이며 분모가 0이면 표시하지 않는다. 공동 담당 사업은 담당자별로 전액을 표시하므로 교수별 금액을 합산하지 않는다.
+
+테스트용 Oracle에 기존 예제 사업·예산, 프로그램, 학생과 14번 마이그레이션이 필요하다. `api`에서 `node --env-file=.env --test test/professor.integration.mjs`로 실행한다. 임시 계정·세션·담당 관계·강연은 같은 연결에서 테스트 후 롤백한다. Oracle 시퀀스는 증가한다.
+
+## 강연 개설 신청
+
+### 설치와 시연
+
+Oracle SQL Developer에서 14번까지 적용한 실습 스키마로 접속해 `sql/15_lecture_request.sql`을 F5로 실행한다. 기존 강연 패키지와 `v_budget_management`가 필요하다. 15번은 기존 데이터를 삭제하지 않으며 재실행할 수 있다. API를 재시작하고 기존 세션은 새로고침해 메뉴 권한을 갱신한다.
+
+1. 교수 계정으로 **프로그램 운영 → 강연 개설 신청**에 들어가 상단의 강연 개설 신청 버튼을 누른다. 활성 교수 한 명과 연결된 계정이 필요하다. 제목만 입력해도 임시저장할 수 있다.
+2. 프로그램, 강연명, 강연자, 목적 및 내용, 일시, 장소, 정원을 입력한다. 필요 예산이 양수이면 담당 사업 예산과 사용 목적을 입력한다. 예산이 필요 없으면 0원으로 신청한다.
+3. 일반관리자나 마스터로 **프로그램 운영 → 강연 개설 신청 관리**에서 상세보기를 연다. 가용액은 기존 예산 뷰의 집행 한도에서 승인 지출을 뺀 금액이다. 초과 시 경고만 표시하며 예약이나 차감은 하지 않는다.
+4. 반려 사유를 입력해 반려하면 교수가 상세보기에서 수정 후 재신청할 수 있다. 승인하면 준비 상태 강연이 생성된다. 교수는 승인 강연 상세와 교수 성과·예산에서 확인하고 관리자는 기존 강연 메뉴에서 모집을 시작한다. 다른 창에서 처리한 내용은 목록의 새로고침으로 반영한다.
+
+### 상태와 권한
+
+- 교수는 LECTURE_REQUEST_SELF_READ로 본인 계정과 연결된 신청만 조회하고 LECTURE_REQUEST_CREATE로 작성·수정·제출·취소한다. 제출 전 초안은 관리자 목록에서도 제외된다. 교수 ID와 계정 ID는 본문에서 받지 않는다.
+- DRAFT → PENDING → APPROVED 또는 REJECTED로 진행한다. REJECTED는 수정 후 PENDING으로 다시 제출할 수 있다. 초안, 대기, 반려 건은 CANCELLED로 취소할 수 있다. 승인과 취소는 최종 상태다.
+- ADMIN과 MASTER는 LECTURE_REQUEST_REVIEW로 검토한다. 승인에는 기존 LECTURE_MANAGE도 필요하다. 행 잠금과 revision 검사로 중복 처리와 검토 중 변경을 차단한다. 강연 생성·담당 연결·상태·처리 이력·CHANGE_LOG는 같은 트랜잭션이다. 학생은 접근할 수 없다.
+
+### API
+
+| 메서드 | 경로 | 용도 |
+| --- | --- | --- |
+| GET | /api/lecture-requests/my | 내 신청 목록, 교수 정보, 프로그램 및 담당 예산 선택지 |
+| GET | /api/lecture-requests/:id | 본인 상세 및 처리 이력 |
+| POST | /api/lecture-requests | 초안 작성 또는 즉시 신청 |
+| PATCH | /api/lecture-requests/:id | 신청서 전체 수정 또는 수정 후 제출 |
+| POST | /api/lecture-requests/:id/submit | 초안 제출 |
+| POST | /api/lecture-requests/:id/resubmit | 반려 건 재신청 |
+| POST | /api/lecture-requests/:id/cancel | 취소 |
+| GET | /api/admin/lecture-requests | 관리자 목록과 전체 승인 대기 수 |
+| GET | /api/admin/lecture-requests/:id | 관리자 상세 및 처리 이력 |
+| PATCH | /api/admin/lecture-requests/:id/approve | 승인 및 강연 생성 |
+| PATCH | /api/admin/lecture-requests/:id/reject | 반려, reason 필수 |
+
+목록은 q, department, programId, status, from, to로 검색한다. 날짜는 YYYY-MM-DD이고 양 끝을 포함한다. 신청서 필드는 title, programId, lecturerName, description, startAt, endAt, location, capacity, projectBudgetId, requestedAmount, budgetPurpose, notes이다. 일시는 YYYY-MM-DDTHH:mm 형식의 현지 시각, 금액은 정수 원 단위다. submit을 true로 보내면 작성 또는 수정과 동시에 제출한다. 기존 건 변경 시 상세의 REVISION 값을 revision으로 보낸다. 409 응답 시 최신 상세를 다시 확인한다.
+
+### 변경 파일과 검증
+
+- DB는 sql/15_lecture_request.sql, API는 api/src/app.mjs 및 api/src/modules/lecture-requests.mjs에서 처리한다.
+- 웹은 web/src/App.tsx와 pages 아래 LectureRequestPage.tsx, LectureRequestAdminPage.tsx, ProfessorDashboardPage.tsx를 사용한다. 승인 강연 상세는 기존 컴포넌트를 재사용한다.
+- api/test/lecture-requests.integration.mjs와 api/test/lecture-request-browser.mjs에서 실제 Oracle에 연결해 테스트한다. 별도 담당 예산이 있는 professor_a, professor_b 및 활성 ADMIN, MASTER, STUDENT 계정이 있는 로컬 실습 DB가 필요하다. 테스트 세션과 업무 데이터는 롤백하고 시퀀스는 증가한다.
+
+저장소 루트에서 PowerShell로 실행한다. 각 프로젝트의 의존성, api/.env와 Playwright Chromium이 필요하다.
+
+```powershell
+npm.cmd run build --prefix web
+npm.cmd test --prefix api
+Push-Location api
+$env:CHECK_BROWSER='1'
+node --env-file=.env --test test/lecture-requests.integration.mjs
+Remove-Item Env:CHECK_BROWSER
+Pop-Location
+```
+
+로컬 검증에서 TypeScript와 Vite 빌드, 기존 API 53개, 교수 보고서 Oracle 테스트 6개, 강연 신청 Oracle 및 Chromium 테스트 8개가 통과했다. 신청 수정, 기간 오류, 타인 접근, 예산 선택 범위, 금액 초과 경고, 반려 및 재신청, 중복 승인 방지, 승인 후 상세 이동, 잔액 유지, 이력 기록 오류 시 롤백을 확인했다.
+기존 포털 Playwright 회귀 테스트도 9개 모두 통과했다.

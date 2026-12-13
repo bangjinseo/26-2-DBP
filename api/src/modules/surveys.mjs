@@ -72,10 +72,14 @@ export function surveysRouter(db) {
   });
 
   r.get("/surveys/:id/questions", permit("SATISFACTION_RESPOND", "SATISFACTION_RESULT_READ", "SATISFACTION_MANAGE"), async (req, res) => {
-    const questions = await db.transaction((c) => rows(c,
-      "SELECT question_id,survey_id,question_order,question_text,question_type,is_required,is_active FROM survey_question WHERE survey_id=:survey ORDER BY question_order",
-      { survey: id(req.params.id) },
-    ));
+    const survey = id(req.params.id);
+    const questions = await db.transaction(async (c) => {
+      if (req.user.role === "PROFESSOR") await resultReader(c, req.user, survey);
+      return rows(c,
+        "SELECT question_id,survey_id,question_order,question_text,question_type,is_required,is_active FROM survey_question WHERE survey_id=:survey ORDER BY question_order",
+        { survey },
+      );
+    });
     res.json({ questions });
   });
 
