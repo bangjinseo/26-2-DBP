@@ -1,3 +1,4 @@
+import {HelpTooltip,won,dateText} from "../components/Guidance";
 import { useEffect, useState, Fragment } from "react";
 import { request, mutate } from "../api";
 import {
@@ -74,16 +75,9 @@ type Detail = {
 };
 type Operation = "approve" | "reject" | "cancel" | "submit" | "resubmit";
 type Payload = Record<string, unknown>;
-const money = (n?: number) =>
-  n == null ? "—" : n.toLocaleString("ko-KR") + "원";
-const stamp = (s: string | null) =>
-  s
-    ? new Date(s).toLocaleString("ko-KR", {
-        dateStyle: "short",
-        timeStyle: "short",
-      })
-    : "—";
-const when = (s: string | null) => s?.replace("T", " ") || "—";
+const money=(n?:number)=>n==null?"—":won(n);
+const stamp=(v:string|null)=>dateText(v,true);
+const when=(s:string|null)=>s?.replaceAll("-",".").replace("T"," ")||"—";
 const warning =
   "요청액이 가용 예산을 초과합니다. 승인해도 예산은 차감되지 않습니다.";
 
@@ -229,7 +223,7 @@ function Editor({
             ))}
           </select>
         </label>
-        {selected && <span>가용 예산 {money(selected.AVAILABLE_AMOUNT)}</span>}
+        {selected && <span>가용 예산 {money(selected.AVAILABLE_AMOUNT)}<HelpTooltip term="가용 예산"/></span>}
         <label>
           필요 예산(원)
           <input
@@ -350,6 +344,7 @@ export function RequestList({ review }: { review: boolean }) {
   const [query, setQuery] = useState("");
   const [refresh, reload] = useState(0);
   const [error, setError] = useState("");
+  const [loading,setLoading]=useState(true);
   const [busy, setBusy] = useState(false);
   const [detail, setDetail] = useState<Detail>();
   const [editing, edit] = useState(false);
@@ -359,6 +354,7 @@ export function RequestList({ review }: { review: boolean }) {
   const x = detail?.item;
   useEffect(() => {
     const controller = new AbortController();
+    setLoading(true);
     setError("");
     const params = new URLSearchParams(query);
     if (tab) params.set("status", tab);
@@ -370,7 +366,7 @@ export function RequestList({ review }: { review: boolean }) {
       })
       .catch((e) => {
         if (!controller.signal.aborted) setError(e.message);
-      });
+      }).finally(()=>{if(!controller.signal.aborted)setLoading(false)});
     return () => controller.abort();
   }, [root, tab, query, refresh, review]);
   function close() {
@@ -446,7 +442,7 @@ export function RequestList({ review }: { review: boolean }) {
   const newRequest = (
     <PermissionGuard anyOf={["LECTURE_REQUEST_CREATE"]}>
       <button
-        disabled={!list || busy}
+        className="primary" disabled={!list || busy}
         onClick={() => {
           close();
           edit(true);
@@ -471,10 +467,10 @@ export function RequestList({ review }: { review: boolean }) {
         description={
           review
             ? "신청 내용을 확인하고 승인하면 준비 상태의 강연이 생성됩니다."
-            : "강연명만 입력해도 임시저장할 수 있습니다. 승인 전까지 신청을 수정하거나 취소할 수 있습니다."
+            : "희망 일정과 필요 예산을 작성해 강연을 신청합니다. 강연명만 입력해도 임시저장할 수 있습니다."
         }
       />
-      <SearchPanel
+      <SearchPanel active={!!query||!!tab} onClear={()=>{setQuery("");setTab("");reload(v=>v+1)}}
         key={query}
         onSearch={(e) => {
           e.preventDefault();
@@ -489,7 +485,7 @@ export function RequestList({ review }: { review: boolean }) {
         <label>
           {review ? "교수 또는 강연명" : "강연명"}
           <input
-            name="q"
+            name="q" type="search" placeholder={review?"교수 이름 또는 강연명":"신청한 강연명"}
             maxLength={100}
             defaultValue={new URLSearchParams(query).get("q") ?? ""}
           />
@@ -552,7 +548,7 @@ export function RequestList({ review }: { review: boolean }) {
       </ActionToolbar>
       {error && !editing && !detail ? (
         <ErrorState message={error} onRetry={() => reload((v) => v + 1)} />
-      ) : list ? (
+      ) : loading ? <LoadingState/> : list ? (
         <DataTable
           rows={list.items}
           rowKey={(r) => r.REQUEST_ID}

@@ -1,3 +1,11 @@
+import {HelpTooltip,dateText} from "../components/Guidance";
+const pageHelp:Record<string,string>={
+ students:"학생의 기본 정보와 학적 상태를 조회하고 변경 이력을 확인합니다.",
+ changes:"학생이 요청한 정보 변경 내용을 검토하고 처리 결과를 확인합니다.",
+ topcit:"시험 회차별 점수와 이전 시험 대비 점수 변화를 확인합니다.",
+ signups:"신청자의 역할과 등록 정보를 검토하고 가입을 승인하거나 반려합니다.",
+ users:"사용자별 역할과 로그인 상태를 확인하고 계정 권한을 관리합니다."
+};
 import { useEffect, useState } from "react";
 import {
   PageHeader,
@@ -44,7 +52,7 @@ const labels: Record<string, string> = {
   STUDENT_NAME: "이름",
   DEPARTMENT_NAME: "학과",
   GRADE: "학년",
-  STATUS_NAME: "학적상태",
+  STATUS_NAME: "학적 상태",
   STATUS_CODE: "학적코드",
   MOBILE_PHONE: "연락처",
   EMAIL: "이메일",
@@ -85,6 +93,7 @@ const labels: Record<string, string> = {
   CHANGE_REASON: "변경 사유",
 };
 const statusNames: Record<string, string> = {
+  ENROLLED:"재학", LEAVE:"휴학", GRADUATED:"졸업", DROPPED:"자퇴",
   PENDING: "승인 대기",
   ACTIVE: "활성",
   SUSPENDED: "정지",
@@ -100,7 +109,7 @@ function display(v: Row[string]) {
   const s = String(v);
   return (
     statusNames[s] ||
-    (/^\d{4}-\d{2}-\d{2}T/.test(s) ? new Date(s).toLocaleString("ko-KR") : s)
+    (/^\d{4}-\d{2}-\d{2}T/.test(s) ? dateText(s,true) : s)
   );
 }
 function details(row: Row) {
@@ -111,7 +120,7 @@ function details(row: Row) {
         .map(([k, v]) => (
           <div key={k} style={{ display: "contents" }}>
             <dt>{labels[k]}</dt>
-            <dd>{display(v)}</dd>
+            <dd>{k==="SMS_YN"?(v==="Y"?"수신":"수신 안 함"):display(v)}</dd>
           </div>
         ))}
     </dl>
@@ -214,6 +223,9 @@ export function PortalPage({ pageId, user }: { pageId: string; user: User }) {
   ) {
     setForm({ title, path, method, fields, extra });
   }
+  function clearSearch(){
+    setQ("");setStatus("");setRound("");setDepartment("");setGrade("");setQuery("");setPage(1);
+  }
   const columnsByPage: Record<string, string[]> = {
     students: [
       "STUDENT_NO",
@@ -263,7 +275,7 @@ export function PortalPage({ pageId, user }: { pageId: string; user: User }) {
   const columns: Column<Row>[] = keys.map((k) => ({
     key: k,
     header: labels[k],
-    render: (r) => display(r[k]),
+    render: (r) => k.endsWith("_AT")||k.endsWith("_DATE")?dateText(r[k]):display(r[k]),
   }));
   if (tab !== "summary" || pageId !== "topcit")
     columns.push({
@@ -276,17 +288,13 @@ export function PortalPage({ pageId, user }: { pageId: string; user: User }) {
     <>
       <PageHeader
         title={titles[pageId]}
-        description={
-          user.role === "STUDENT"
-            ? "본인 정보만 조회됩니다."
-            : "검색 결과를 확인하고 상세 화면에서 업무를 처리하세요."
-        }
+        description={<>{user.role==="STUDENT"&&pageId==="students"?"본인 정보와 학적 상태를 확인하고 정보 변경을 요청합니다.":pageHelp[pageId]}{pageId==="topcit"&&<HelpTooltip term="TOPCIT"/>}</>}
       />
       {pageId === "topcit" && (
         <Tabs
           active={tab}
           onChange={(t) => {
-            setTab(t);
+            setTab(t);clearSearch();
             setPage(1);
             setSelected(null);
           }}
@@ -299,7 +307,7 @@ export function PortalPage({ pageId, user }: { pageId: string; user: User }) {
           ]}
         />
       )}
-      <SearchPanel
+      <SearchPanel active={!!query} onClear={clearSearch}
         onSearch={(e) => {
           e.preventDefault();
           setPage(1);
@@ -317,6 +325,7 @@ export function PortalPage({ pageId, user }: { pageId: string; user: User }) {
           <label>
             {pageId === "students" ? "이름·학번" : "아이디·이메일"}
             <input
+              type="search" placeholder={pageId==="students"?"학번 또는 학생 이름":"아이디 또는 이메일"}
               value={q}
               onChange={(e) => setQ(e.target.value)}
               maxLength={100}
@@ -375,7 +384,7 @@ export function PortalPage({ pageId, user }: { pageId: string; user: User }) {
         {pageId === "topcit" && tab === "rounds" && <span>시험일 최신순</span>}
       </SearchPanel>
       <ActionToolbar>
-        <span>현재 페이지 {data.items.length}건</span>
+        <span>{query?"검색 결과 · ":""}현재 페이지 {data.items.length}건</span>
         <button onClick={reload}>새로고침</button>
         {pageId === "topcit" && staff && (
           <PermissionGuard anyOf={["TOPCIT_MANAGE"]}>

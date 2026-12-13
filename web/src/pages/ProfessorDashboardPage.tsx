@@ -1,3 +1,5 @@
+import {dateText,won} from "../components/Guidance";
+import {rate} from "../components/BudgetSummary";
 import { useState, useEffect } from "react";
 import { request } from "../api";
 import {
@@ -99,8 +101,7 @@ function useReport<T>(path: string) {
     ),
   };
 }
-const day = (value: string | null) =>
-  value ? new Date(value).toLocaleDateString("ko-KR") : "—";
+const day = dateText;
 const name: Column<Professor> = {
   key: "prof",
   header: "교수",
@@ -108,7 +109,7 @@ const name: Column<Professor> = {
 };
 const attendance: Column<Attendance>[] = [
   { key: "count", header: "신청", render: (r) => r.APPLICANTS },
-  { key: "ok", header: "출석 확정", render: (r) => r.CONFIRMED },
+  { key: "ok", header: "확정 출석", render: (r) => r.CONFIRMED },
   { key: "absent", header: "미출석", render: (r) => r.ABSENT },
   {
     key: "score",
@@ -119,13 +120,13 @@ const attendance: Column<Attendance>[] = [
 const amounts: Column<Money>[] = [
   {
     key: "allocated",
-    header: "배정 예산(원)",
-    render: (r) => r.ALLOCATED.toLocaleString("ko-KR"),
+    header: "배정 예산",
+    render: (r) => won(r.ALLOCATED),
   },
   {
     key: "approved",
-    header: "승인 지출(원)",
-    render: (r) => r.APPROVED.toLocaleString("ko-KR"),
+    header: "승인 지출",
+    render: (r) => won(r.APPROVED),
   },
 ];
 
@@ -193,9 +194,9 @@ export function ProfessorDashboardPage({ compare }: { compare: boolean }) {
     >
       <PageHeader
         title={compare ? "교수별 성과·예산 비교" : "담당 강연 및 사업 예산"}
-        description="강연 시작일과 지출일 기준입니다. 배정 예산은 조회 기간과 겹치는 사업 예산의 현재액입니다."
+        description={(compare?"교수별 강연, 참가자, 만족도와 예산 사용 현황을 비교합니다. ":"담당 강연의 신청자, 만족도와 사업별 예산을 확인합니다. ")+"강연 시작일과 지출일 기준이며 배정 예산은 조회 기간과 겹치는 예산의 현재액입니다."}
       />
-      <SearchPanel
+      <SearchPanel active={!!query} onClear={()=>{setQuery("");setDetail(undefined);refresh()}}
         onSearch={(e) => {
           e.preventDefault();
           const params = new URLSearchParams();
@@ -274,9 +275,9 @@ export function ProfessorDashboardPage({ compare }: { compare: boolean }) {
                   ...amounts,
                   {
                     key: "rate",
-                    header: "집행률",
+                    header: "예산 집행률",
                     render: (r) =>
-                      r.RATE === null ? "—" : r.RATE.toFixed(2) + "%",
+                      r.ALLOCATED===0?"배정 예산 없음":rate(r.RATE),
                   },
                 ]}
               />

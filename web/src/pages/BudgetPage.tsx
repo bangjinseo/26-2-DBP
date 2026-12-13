@@ -117,7 +117,7 @@ export function BudgetPage({ user }: { user: User }) {
     key,header,help:["배정 예산","승인 지출","남은 예산"].includes(header)?"":header,align:"right",render:r=>r[key]==null?<span className="muted">집계 데이터 없음</span>:won(r[key])
   });
   const totals = [moneyColumn("CURRENT_AMOUNT","배정 예산"),moneyColumn("APPROVED_EXPENSE","승인 지출"),moneyColumn("BUDGET_BALANCE","남은 예산")];
-  const usage:Column<Row> = {key:"usage",header:"집행률 · 상태",help:"사용 상태",minWidth:104,maxWidth:138,align:"center",render:r=><Usage row={r}/>};
+  const usage:Column<Row> = {key:"usage",header:"집행률 · 상태",help:"사용 상태",minWidth:119,maxWidth:144,align:"center",render:r=><Usage row={r}/>};
   const planningColumns: Column<Row>[] = [
     {key:"name",header:"예산명 · 코드",minWidth:125,render:r=><>{value(r,"BUDGET_NAME")}<small>{value(r,"BUDGET_CODE")}</small></>},
     {key:"project",header:"사업 · 담당 부서",minWidth:116,render:r=><>{value(r,"PROJECT_NAME")}<small>{value(r,"DEPARTMENT_NAME")}</small></>},
@@ -273,9 +273,9 @@ export function BudgetPage({ user }: { user: User }) {
         { key: "balance", header: "지출 후 잔액", render: (r) => won(r.AFTER_BALANCE) },
         { key: "limit", header: "지출 후 한도", render: (r) => won(r.AFTER_AVAILABLE_LIMIT) },
         { key: "rate", header: "예상 집행률", render: (r) => r.CURRENT_AMOUNT===0?"배정 예산 없음":rate(r.AFTER_RATE) },
-        { key: "decision", header: "사용 상태", help:"사용 가능 한도", render: (r) => <Decision simulation status={r.DECISION_STATUS} /> },
+        { key: "decision", header: "사용 상태", help:"예상 사용 상태", render: (r) => <Decision simulation status={r.DECISION_STATUS} /> },
         { key: "status", header: "처리 상태", render: (r) => value(r, "CONFIRM_STATUS") },
-        { key: "confirm", header: "확정", minWidth:109, render: (r) => !submit?"—":<button disabled={Number(r.CAN_CONFIRM) !== 1 || r.CONFIRM_STATUS === "등록 완료" || !submit} onClick={() => {
+        { key: "confirm", header: "확정", minWidth:109, render: (r) => !submit?"—":Number(r.CAN_CONFIRM)!==1?<span className="muted">한도 확인 필요</span>:<button disabled={Number(r.CAN_CONFIRM) !== 1 || r.CONFIRM_STATUS === "등록 완료" || !submit} onClick={() => {
           setConfirmingSimulationId(r.ID);
           edit("비교안 지출 신청 확정", "/budget-simulations/confirm", "POST", expenseFields(r), { projectBudgetId: r.PROJECT_BUDGET_ID, amount: r.EXPECTED_AMOUNT });
         }}>지출 신청 등록</button> },

@@ -156,17 +156,19 @@ export function AppLayout({
   children: ReactNode;
   actions?: ReactNode;
 }) {
+  const [collapsed,setCollapsed]=useState(false);
   return (
     <>
       <header className="app-header">
         <strong className="brand">
+          <button className="nav-switch" aria-controls="portal-nav" aria-expanded={!collapsed} onClick={()=>setCollapsed(!collapsed)}>{collapsed?"메뉴 열기":"메뉴 접기"}</button>
           <img src="/kongju-logo.jpg" alt="국립공주대학교" />
           SW중심대학 통합 운영 포털
         </strong>
         <div>{actions}</div>
       </header>
       <div className="app-body">
-        <aside>{sidebar}</aside>
+        <aside id="portal-nav" hidden={collapsed}>{sidebar}</aside>
         <main id="main-content">{children}</main>
       </div>
     </>
@@ -178,7 +180,7 @@ export function PageHeader({
   actions,
 }: {
   title: string;
-  description?: string;
+  description?: ReactNode;
   actions?: ReactNode;
 }) {
   return (
@@ -206,7 +208,7 @@ export function SearchPanel({
     <form className="search-panel" onSubmit={onSearch}>
       {children}
       <button type="submit">검색</button>
-      {onClear && <button type="button" onClick={onClear}>조건 초기화</button>}
+      {onClear && <button type="button" onClick={e=>{e.currentTarget.form?.reset();onClear()}}>조건 초기화</button>}
       {active && <strong className="filter-notice">검색 조건 적용 중</strong>}
     </form>
   );
@@ -239,7 +241,7 @@ export function DataTable<T>({
   renderExpandedRow?: (row: T) => ReactNode;
 }) {
   const selectable = selectedKeys !== undefined && onSelectionChange;
-  const layout=useColumnLayout(columns,!!selectable,useContext(TableScope),rows);
+  const layout=useColumnLayout(columns,!!selectable,useContext(TableScope)+":"+caption,rows);
   const keys = rows.map(rowKey);
   const allSelected = keys.length > 0 && keys.every((key) => selectedKeys?.has(key));
   function toggle(key: string | number, checked: boolean) {
@@ -276,7 +278,7 @@ export function DataTable<T>({
             )}
             {columns.map((c,i) => (
               <th scope="col" key={c.key} data-align={alignment(c)}>
-                {c.header}<HelpTooltip term={c.help??c.header}/>{layout.handle(i)}
+                {c.header}{!layout.stacked&&<HelpTooltip term={c.help??c.header}/>}{layout.handle(i)}
               </th>
             ))}
           </tr>
@@ -297,7 +299,7 @@ export function DataTable<T>({
                 </td>
               )}
               {columns.map((c) => (
-                <td key={c.key} data-label={c.header} data-align={alignment(c)}><div className="cell-content">{c.render(r)}</div></td>
+                <td key={c.key} data-align={alignment(c)}>{layout.stacked&&<span className="cell-label">{c.header}<HelpTooltip term={c.help??c.header}/></span>}<div className="cell-content">{c.render(r)}</div></td>
               ))}
             </tr>
             {expandedKey === key && renderExpandedRow && (

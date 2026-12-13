@@ -10,7 +10,7 @@ export type Sizing = {
 export function alignment(c: Sizing) {
   return (
     c.align ??
-    (/금액|잔액|예산$|수입|지출|지급|비율|집행률|한도|점수|평균|정원|인원|변경 전|변경 후|^신청$|^미출석$|^출석 확정$|^강연$|건수$/.test(
+    (/금액|잔액|예산$|수입|지출|지급|비율|집행률|한도|점수|평균|정원|인원|변경 전|변경 후|^신청$|^미출석$|^출석 확정$|^확정 출석$|^최저$|^최고$|학년|적립|인원|^검토 대기$|^완료 응답$|^강연$|건수$/.test(
       c.header,
     )
       ? "right"
@@ -68,7 +68,9 @@ function measure(table: HTMLTableElement, columns: Sizing[], offset: number) {
   );
   return columns.map((c, i) => {
     const cells = records.map((row) => row.cells[i + offset]);
-    const text = cells.map((cell) => cell.textContent ?? "");
+    const text = cells.map(
+      (cell) => cell.querySelector(".cell-content")?.textContent ?? "",
+    );
     const numeric = text.every(
       (v) => /^[₩+\d,.%원\s—-]+$/.test(v) || v === "집계 데이터 없음",
     );
@@ -81,7 +83,9 @@ function measure(table: HTMLTableElement, columns: Sizing[], offset: number) {
         ? Math.max(62, longest + 22)
         : /상세|처리$|검토/.test(c.header)
           ? 84
-          : /일자|일시|날짜|일$|학번/.test(c.header)
+          : /일자|일시|날짜|일$|학번|연락처|시작|종료|최근 로그인|사용 기간/.test(
+                c.header,
+              )
             ? 102
             : 74);
     const max = Math.max(min, c.maxWidth ?? (numeric ? 240 : 540));
@@ -132,7 +136,10 @@ export function useColumnLayout(
         room,
         limits: limits.map((l) => ({
           ...l,
-          max: Math.max(l.max, room / limits.length + 90),
+          max:
+            sum(limits.map((column) => column.max)) < room
+              ? Math.max(l.max, room / limits.length + 90)
+              : l.max,
         })),
       });
       setDrag(null);
