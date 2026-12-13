@@ -356,3 +356,26 @@ DDL은 암묵적으로 커밋되므로 전체 생성 스크립트는 빈 전용 
 - 통합 실행 원문: `verification/integrated-oracle-validation-2026-10-27.txt`에 저장함
 - 2026-11-20에 추가한 수입·실제 지급 마이그레이션과 API는 정적 검사를 통과함. 로컬 Podman `gvproxy` 시작 오류로 인해 `sql/09_budget_cashflow_tests.sql`의 Oracle 실행 결과는 아직 확정하지 않음.
 - 2026-12-11 예산 운영 패키지·쓰기 API·운영 화면은 정적 검사를 통과함. Podman VM 미연결로 `sql/11_budget_operations_tests.sql`의 Oracle 실행 결과는 아직 확정하지 않음.
+
+## 교수 성과·예산
+
+기존 인증·강연·예산·만족도 스키마에 `sql/14_professor_reporting.sql`을 스크립트로 실행한 뒤 API와 웹을 다시 시작한다. **프로그램 운영 → 교수 성과·예산**에서 조회한다.
+
+- 교수는 `PROFESSOR_REPORT_SELF`와 `lecture_professor_user`의 본인 계정 연결이 필요하다. 강연은 해당 교수의 강연만 보인다. 계정 연결이 없으면 빈 목록을 반환한다.
+- 사업 담당자는 지출 이력에서 추론하지 않는다. 관리자가 확인한 교수와 사업만 아래 바인드에 넣어 등록하고 확인 후 커밋한다. 사업 안의 삭제되지 않은 예산 전체가 조회 범위다.
+- 일반관리자와 마스터는 `PROFESSOR_REPORT_COMPARE`로 교수별 비교가 가능하다. 교수에게 기존 전체 예산 권한이나 출석 처리 권한을 부여하지 않는다.
+
+```sql
+INSERT INTO professor_project (professor_id, project_id)
+VALUES (:professor_id, :project_id);
+```
+
+| GET 경로 | 결과 |
+| --- | --- |
+| `/api/professor-dashboard` | summary, lectures, budgets. 선택 조건은 professorId, from, to (YYYY-MM-DD, 양 끝 포함) |
+| `/api/professor-dashboard/lectures/:id` | 강연, 유효 신청자의 구분·출석 상태와 문항별 점수 평균. 연락처는 제외 |
+| `/api/professor-dashboard/budgets/:id` | 단일 예산과 전체 기간 승인 지출 |
+
+다른 교수의 범위를 지정하면 403을 반환한다. 강연 시작일로 필터링하고 취소 강연은 요약에서 제외한다. 미출석은 반려 또는 종료 후 출석 기록이 없는 신청자다. 만족도는 완료 응답의 활성 점수 문항 전체 평균이다. 예산은 기간이 겹치는 현재 배정액, 지출은 기간 내 승인 건의 지출일 기준이다. 집행률은 승인 지출 ÷ 배정액 × 100이며 분모가 0이면 표시하지 않는다. 공동 담당 사업은 담당자별로 전액을 표시하므로 교수별 금액을 합산하지 않는다.
+
+테스트용 Oracle에 기존 예제 사업·예산, 프로그램, 학생과 14번 마이그레이션이 필요하다. `api`에서 `node --env-file=.env --test test/professor.integration.mjs`로 실행한다. 임시 계정·세션·담당 관계·강연은 같은 연결에서 테스트 후 롤백한다. Oracle 시퀀스는 증가한다.
