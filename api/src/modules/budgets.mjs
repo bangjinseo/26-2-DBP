@@ -134,6 +134,37 @@ export function budgetsRouter(db) {
     ))));
   });
 
+  r.get("/:id/transactions/:tx/history", async (req, res) => {
+    const match = /^(EXP|INC)-(\d+)$/.exec(req.params.tx);
+    ensure(match, 400, "거래 번호를 확인하세요.");
+    const binds = { budget: id(req.params.id), tx: id(match[2]) };
+    // Workflow records are authoritative. Expense dates are not submission timestamps.
+    const events = match[1] === "EXP" ? `
+      WITH target AS (SELECT * FROM expense WHERE expense_id=:tx AND project_budget_id=:budget)
+      SELECT 'SUBMIT' action_type, e.input_user_id actor,
+             (SELECT MIN(processed_at) FROM change_log WHERE target_type='EXPENSE'
+               AND target_id=e.expense_id AND action_type='SUBMIT') event_time, NULL reason
+        FROM target e
+      UNION ALL
+      SELECT h.process_status,h.processor_id,h.processed_at,h.reason
+        FROM expense_process_history h JOIN target e ON h.expense_id=e.expense_id
+      UNION ALL
+      SELECT 'PAID',paid_by,paid_at,NULL FROM target WHERE payment_status='PAID'` : `
+      WITH target AS (SELECT * FROM income WHERE income_id=:tx AND project_budget_id=:budget)
+      SELECT 'SUBMIT' action_type,manager_id actor,created_at event_time,NULL reason FROM target
+      UNION ALL
+      SELECT i.status,i.processor_id,i.processed_at,
+             (SELECT MAX(l.reason) KEEP (DENSE_RANK LAST ORDER BY l.log_id)
+              FROM change_log l WHERE l.target_type='INCOME' AND l.target_id=i.income_id AND l.action_type=i.status)
+        FROM target i WHERE i.processed_at IS NOT NULL`;
+    const items = await db.transaction(c => rows(c,
+      `SELECT ev.action_type,ev.event_time,ev.reason,u.login_id actor_name
+         FROM (${events}) ev LEFT JOIN user_account u ON u.user_id=ev.actor
+        ORDER BY ev.event_time NULLS FIRST, CASE ev.action_type WHEN 'SUBMIT' THEN 0 WHEN 'PAID' THEN 2 ELSE 1 END`, binds));
+    ensure(items.length,404,"해당 예산의 거래를 찾을 수 없습니다.");
+    res.json({ items });
+  });
+
   r.get("/:id/transactions", async (req, res) => {
     const type = choice(String(req.query.type || "ALL").toUpperCase(), ["ALL", "INCOME", "EXPENSE"]);
     const status = choice(String(req.query.status || "ALL").toUpperCase(), ["ALL", "APPROVED", "PENDING", "REJECTED", "CANCELLED", "UNTRACKED", "UNPAID", "PAID", "RECEIVED"]);
@@ -160,13 +191,17 @@ export function budgetsRouter(db) {
           q, like_q: `%${q || ""}%`,
         }),
       budget: (await rows(c,
-        `SELECT project_budget_id,current_amount,approved_expense,budget_balance,total_income,actual_paid,
+        `SELECT cash.*,m.budget_name,m.budget_code,m.project_name,m.department_name,m.item_name,m.display_status,m.spending_limit,
+                GREATEST(0,LEAST(m.current_amount,m.spending_limit)-m.approved_expense-
+                  (SELECT NVL(SUM(e.expense_amount),0) FROM expense e WHERE e.project_budget_id=m.project_budget_id AND e.status='PENDING')) available_limit
+           FROM (SELECT project_budget_id,current_amount,approved_expense,budget_balance,total_income,actual_paid,
                 actual_cash_balance,execution_rate,income_data_count,payment_data_count,
                 CASE WHEN current_amount=0 THEN 'CALCULATION_UNAVAILABLE'
                      WHEN approved_expense>current_amount THEN 'OVER_LIMIT'
                      WHEN execution_rate>=80 THEN 'NEAR_LIMIT'
                      ELSE 'NORMAL' END decision_status
-           FROM v_budget_cash_summary WHERE project_budget_id=:budget`, { budget }))[0],
+           FROM v_budget_cash_summary WHERE project_budget_id=:budget) cash
+           LEFT JOIN v_budget_management m ON m.project_budget_id=cash.project_budget_id`, { budget }))[0],
     }));
     const { transactions } = result;
     const income = transactions.filter((row) => row.INCOME_AMOUNT !== null && row.INCOME_AMOUNT !== undefined);
@@ -275,7 +310,12 @@ export function budgetActionsRouter(db) {
   });
   r.post("/expenses/:id/:action", permit("EXPENSE_PROCESS"), async (req, res, next) => {
     if (!["approve", "reject"].includes(req.params.action)) return next();
-    await db.transaction((c) => c.execute("BEGIN pbl_workflow.process_expense(:actor,:expense,:action,:reason); END;", {
+    await db.transaction((c) => c.execute(`BEGIN
+         pbl_workflow.process_expense(:actor,:expense,:action,:reason);
+         IF :action='APPROVED' THEN
+           budget_cashflow_workflow.update_expense_payment(:actor,:expense,'UNPAID',NULL,'승인 후 지급 대기');
+         END IF;
+       END;`, {
       actor: req.user.userId, expense: id(req.params.id), action: req.params.action === "approve" ? "APPROVED" : "REJECTED", reason: text(req.body.reason, "처리 사유"),
     }));
     res.json({ message: "지출이 처리되었습니다." });

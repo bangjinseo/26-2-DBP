@@ -352,7 +352,7 @@ test("student sees completed and rejected progress, request details and previous
   const history = page.getByRole("table", { name: "이전 변경 신청 내역" });
   for (const header of ["신청 일자", "변경 항목", "처리 상태"])
     await expect(history.getByRole("columnheader", { name: header, exact: true })).toBeVisible();
-  await expect(history.getByRole("cell", { name: "SMS 수신 동의", exact: true })).toBeVisible();
+  await expect(history.getByRole("cell", { name: /SMS 수신 동의$/ })).toBeVisible();
 
   status = "REJECTED";
   await open();
@@ -384,7 +384,7 @@ test("administrator retains the student requests list and can approve or reject"
   });
   await page.goto("/");
   await page.getByRole("button", { name: "학생정보 변경 요청", exact: true }).click();
-  await expect(page.getByLabel("처리 상태")).toBeVisible();
+  await expect(page.getByRole("combobox", { name: "처리 상태", exact: true })).toBeVisible();
   for (const [name, action] of [["요청 학생 1", "승인"], ["요청 학생 2", "반려"]]) {
     const entry = page.getByRole("row").filter({ hasText: name });
     await entry.getByRole("button", { name: "상세", exact: true }).click();
@@ -402,21 +402,22 @@ test("integrated budget and lecture workspaces use the common portal shell", asy
   await page.getByRole("button", { name: "예산 수립 및 집행", exact: true }).click();
   await expect(page.getByRole("heading", { name: "예산 수립 및 집행 관리" })).toBeVisible();
   await expect(page.getByRole("cell", { name: "B-001" })).toBeVisible();
-  await expect(page.getByText("승인 대기 2건")).toBeVisible();
+  await expect(page.getByRole("region",{name:"전체 예산 합계"})).toContainText(/승인 대기.*2건/);
   await page.getByRole("button", { name: "상세 보기" }).click();
   await expect(page.getByRole("region", { name: "강연 운영 예산 거래 상세" })).toBeVisible();
   await expect(page.getByRole("cell", { name: "특강 강사료" })).toBeVisible();
-  await page.getByRole("button", { name: "상세 닫기" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "닫기" }).click();
+  await expect(page.getByRole("button", { name: "상세 보기" })).toBeFocused();
   await expect(page.getByRole("region", { name: "강연 운영 예산 거래 상세" })).toHaveCount(0);
   await page.getByRole("tab", { name: "집행 시뮬레이션" }).click();
   await page.getByRole("combobox", { name: "예산", exact: true }).selectOption({ label: "강연 운영 예산" });
-  await page.getByLabel("예상 지출").fill("500000");
+  await page.getByRole("spinbutton",{name:"예상 지출",exact:true}).fill("500000");
   await page.getByRole("button", { name: "비교안 추가" }).click();
-  await expect(page.getByRole("cell", { name: "₩500,000" }).first()).toBeVisible();
+  await expect(page.getByRole("cell", { name: "500,000원" }).first()).toBeVisible();
   await expect(page.getByRole("cell", { name: "한도 임박" })).toBeVisible();
   await page.getByRole("tab", { name: "예산 수립" }).click();
   await page.getByRole("tab", { name: "집행 시뮬레이션" }).click();
-  await expect(page.getByRole("cell", { name: "₩500,000" }).first()).toBeVisible();
+  await expect(page.getByRole("cell", { name: "500,000원" }).first()).toBeVisible();
   await page.getByRole("button", { name: "강연", exact: true }).click();
   await expect(page.getByRole("heading", { name: "강연 관리" })).toBeVisible();
   await expect(page.getByRole("cell", { name: "Oracle 실무 특강" })).toBeVisible();
@@ -465,17 +466,17 @@ test("program operations uses Korean labels for codes and survey detail columns"
   await page.getByRole("button", { name: "상세 보기", exact: true }).click();
   const detail = page.getByRole("dialog", { name: "프로그램 만족도 조사 상세" });
   await expect(detail.getByText("진행 중", { exact: true })).toBeVisible();
-  await expect(detail.getByRole("columnheader", { name: "문항", exact: true })).toBeVisible();
+  await expect(detail.getByRole("columnheader").filter({ hasText: /^문항$/ })).toBeVisible();
   await expect(detail.getByRole("cell", { name: "점수형", exact: true })).toBeVisible();
   await expect(detail.getByRole("cell", { name: "주관식", exact: true })).toBeVisible();
   await expect(detail.getByRole("cell", { name: "필수", exact: true })).toBeVisible();
   await expect(detail.getByRole("cell", { name: "선택", exact: true })).toBeVisible();
   await detail.getByRole("button", { name: "결과 조회", exact: true }).click();
-  await expect(detail.getByRole("columnheader", { name: "평균 점수", exact: true })).toBeVisible();
-  await expect(detail.getByRole("columnheader", { name: "응답 수", exact: true })).toBeVisible();
+  await expect(detail.getByRole("columnheader").filter({ hasText: /^평균 점수$/ })).toBeVisible();
+  await expect(detail.getByRole("columnheader").filter({ hasText: /^응답 수$/ })).toBeVisible();
   await expect(detail.getByRole("cell", { name: "4.5", exact: true })).toBeVisible();
 });
-test("mobile budget table and inline detail stay inside the viewport", async ({ page }) => {
+test("mobile budget table and modal detail stay inside the viewport", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await mock(page, master);
   await page.goto("/");
@@ -509,14 +510,14 @@ test("simulation compares without writes and registers only the confirmed row", 
   await page.getByRole("tab", { name: "집행 시뮬레이션" }).click();
   await page.getByRole("combobox", { name: "예산", exact: true }).selectOption("1");
   for (const amount of ["300000", "500000"]) {
-    await page.getByLabel("예상 지출").fill(amount);
+    await page.getByRole("spinbutton",{name:"예상 지출",exact:true}).fill(amount);
     await page.getByRole("button", { name: "비교안 추가" }).click();
   }
   await expect(page.getByRole("cell", { name: "비교 중" })).toHaveCount(2);
   expect(writes).toEqual([]);
 
-  const selected = page.getByRole("row").filter({ has: page.getByRole("cell", { name: "₩300,000", exact: true }) });
-  await selected.getByRole("button", { name: "PENDING 지출로 등록" }).click();
+  const selected = page.getByRole("row").filter({ has: page.getByRole("cell", { name: "300,000원", exact: true }) });
+  await selected.getByRole("button", { name: "지출 신청 등록" }).click();
   const dialog = page.getByRole("dialog", { name: "비교안 지출 신청 확정" });
   await dialog.getByLabel("확정 지출 내용").fill("시뮬레이션 확인");
   expect(writes).toEqual([]);
@@ -525,7 +526,62 @@ test("simulation compares without writes and registers only the confirmed row", 
   await dialog.getByRole("button", { name: "저장", exact: true }).click();
   expect((await sent).postDataJSON()).toMatchObject({ projectBudgetId: 1, amount: 300000 });
   await expect(selected.getByRole("cell", { name: "등록 완료" })).toBeVisible();
-  await expect(selected.getByRole("button", { name: "PENDING 지출로 등록" })).toBeDisabled();
+  await expect(selected.getByRole("button", { name: "지출 신청 등록" })).toBeDisabled();
   await expect(page.getByRole("cell", { name: "비교 중" })).toHaveCount(1);
   expect(writes).toEqual(["/api/budget-simulations/confirm"]);
+});
+
+test("budget modal filters, locked registration, history and action confirmation", async ({page})=>{
+  await mock(page,master);
+  const tx={TRANSACTION_ID:"EXP-1",TRANSACTION_TYPE:"EXPENSE",TRANSACTION_DESCRIPTION:"교재",EXPENSE_AMOUNT:30000,APPROVAL_STATUS:"PENDING",PAYMENT_STATUS:"UNTRACKED"};
+  const post:string[]=[];
+  await page.route("**/api/budgets/meta",route=>route.fulfill({json:{professors:[{PROFESSOR_ID:2,NAME:"교수"}],subjects:[{EXPENSE_SUBJECT_ID:1,SUBJECT_NAME:"재료"}]}}));
+  await page.route("**/api/budgets/1/transactions",route=>route.fulfill({json:{budget:{AVAILABLE_LIMIT:100000},transactions:[tx]}}));
+  await page.route("**/api/budgets/1/transactions/EXP-1/history",route=>route.fulfill({json:{items:[{ACTION_TYPE:"SUBMIT",ACTOR_NAME:"신청인"}]}}));
+  await page.route("**/api/expenses/1/reject",route=>{
+    post.push(route.request().postDataJSON().reason);tx.APPROVAL_STATUS="REJECTED";
+    return route.fulfill({json:{}});
+  });
+  await page.route(/\/api\/(expenses|incomes)$/,route=>{
+    const body=route.request().postDataJSON();
+    expect(body.projectBudgetId).toBe(1);expect(body.amount).toBe(12000);
+    post.push(body.type||body.detail);return route.fulfill({json:{expenseId:8,incomeId:9}});
+  });
+  await page.goto("/");
+  await page.getByRole("button",{name:"예산 수립 및 집행",exact:true}).click();
+  const open=page.getByRole("button",{name:"상세 보기"});
+  await open.click();
+  const dialog=page.getByRole("dialog");
+  const click=(name:string)=>dialog.getByRole("button",{name,exact:true}).click();
+  await dialog.getByLabel("거래 유형").selectOption("지출");
+  await expect(dialog.getByLabel("처리 상태",{exact:true}).locator("option")).not.toContainText(["입금 완료"]);
+  await dialog.getByLabel("시작일").fill("2026-12-15");
+  await dialog.getByLabel("종료일").fill("2026-12-14");
+  await expect(dialog.getByRole("alert")).toBeVisible();
+  await click("초기화");
+  await click("승인 대기 1");
+  await click("보기");
+  await expect(dialog.getByText("신청인")).toBeVisible();
+  await click("반려");
+  await expect(dialog.getByText("반려 확인")).toBeDisabled();
+  await dialog.getByLabel("반려 사유").fill("증빙 필요");
+  await click("반려 확인");
+  await click("반려 1");
+  for(const name of ["수입 등록","지출 신청"]){
+    await click(name);
+    await expect(dialog.locator('[name=projectBudgetId]')).toHaveCount(0);
+    await click("취소");
+    await click(name);
+    if(name==="수입 등록"){
+      await dialog.getByLabel("수입 유형").fill("지원금");
+      await dialog.getByLabel("수입 내용").fill("수입");
+    }else await dialog.getByLabel("지출 내용").fill("교재비");
+    await dialog.getByLabel(/금액 \(원\)/).fill("12000");
+    await expect(dialog.getByLabel(/금액 \(원\)/)).toHaveValue("12,000");
+    await click("저장");
+    await expect(dialog.getByText("전체 거래 보기")).toBeVisible();
+  }
+  expect(post).toEqual(["증빙 필요","지원금","교재비"]);
+  await page.keyboard.press("Escape");
+  await expect(open).toBeFocused();
 });

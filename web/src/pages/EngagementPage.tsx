@@ -3,12 +3,24 @@ import {
   PageHeader, SearchPanel, ActionToolbar, DataTable, Drawer, Pagination,
   LoadingState, ErrorState, PermissionGuard, useToast, type User, type Column,
 } from "../components";
+import { HelpTooltip, labelFor, dateText } from "../components/Guidance";
 import { request, mutate } from "../api";
 import { EditForm, type Field, type FormSpec } from "./Forms";
 
 type Row = Record<string, string | number | null>;
 type List = { items: Row[]; hasNext: boolean };
 type Options = { programs: Row[]; mileageStandards: Row[]; professors: Row[] };
+const descriptions: Record<string, string> = {
+  programs: "프로그램의 운영일과 주관 기관을 확인합니다.",
+  lectures: "월별 강연 일정과 참가 신청 현황을 확인합니다. 강연을 선택하면 세부 정보가 열립니다.",
+  attendance: "강연별 출석 기록을 확인하고 검토가 필요한 인원을 찾습니다.",
+  mileage: "참여한 강연별 마일리지 신청 점수와 실제 적립 점수를 확인합니다.",
+  surveys: "프로그램별 조사 기간과 진행 상태를 확인합니다.",
+};
+const searchHints: Record<string, string> = {
+  programs: "프로그램명 검색", lectures: "강연명, 강연자 또는 장소",
+  attendance: "강연명, 강연자 또는 장소", surveys: "조사명 또는 프로그램명",
+};
 const labels: Record<string, string> = {
   PROGRAM_ID: "프로그램 ID", PROGRAM_NAME: "프로그램명", PROGRAM_TYPE: "유형", PROGRAM_DATE: "운영일", HOST_ORG: "주관 기관",
   LECTURE_ID: "강연 ID", TITLE: "강연명", LECTURER_NAME: "강사", LOCATION: "장소", LECTURE_START_AT: "시작", LECTURE_END_AT: "종료",
@@ -17,7 +29,7 @@ const labels: Record<string, string> = {
   STUDENT_NO: "학번", STUDENT_NAME: "학생명", APPLICATION_STATUS: "신청 구분", CONFIRMED_BY_LOGIN_ID: "처리자", CONFIRMED_AT: "처리일시",
   STUDENT_REGISTRATION_COUNT: "학생 신청", GUEST_REGISTRATION_COUNT: "일반 신청", ATTENDANCE_COUNT: "출석 확인",
   UNREGISTERED_COUNT: "미신청 현장 출석", PENDING_COUNT: "검토 대기", CONFIRMED_COUNT: "확정", REJECTED_COUNT: "반려", ABSENT_COUNT: "미출석",
-  ACTOR_LOGIN_ID: "처리자", TARGET_TYPE: "대상", ACTION_TYPE: "처리", PROCESSED_AT: "처리일시", REASON: "사유", OLD_VALUE: "변경 전", NEW_VALUE: "변경 후",
+  ACTOR_LOGIN_ID: "처리자", TARGET_TYPE: "대상", TARGET_ID: "대상 번호", ACTION_TYPE: "처리", PROCESSED_AT: "처리일시", REASON: "사유", OLD_VALUE: "변경 전", NEW_VALUE: "변경 후",
   APPLICATION_ID: "신청 ID", LECTURE_TITLE: "강연", APPLIED_MILEAGE: "신청 점수", EARNED_MILEAGE: "적립 점수", APPLIED_AT: "신청일",
   SURVEY_ID: "조사 ID", SURVEY_NAME: "조사명", START_DATE: "시작일", END_DATE: "종료일", SURVEY_STATUS: "상태", RESPONSE_COUNT: "완료 응답",
   QUESTION_ORDER: "문항 번호", QUESTION_TEXT: "문항", QUESTION_TYPE: "문항 유형",
@@ -29,18 +41,21 @@ const mileageStatuses: Record<string, string> = {
   PENDING: "승인 대기", APPROVED: "승인", REJECTED: "반려", CANCELLED: "취소", REVOKED: "회수",
 };
 const valueLabels: Record<string, Record<string, string>> = {
-  PROGRAM_TYPE: { CONTEST: "경진대회", EDUCATION: "교육", PROJECT: "프로젝트" },
+  PROGRAM_TYPE: { EDUCATION: "교육", PROJECT: "프로젝트" },
   SURVEY_STATUS: surveyStatuses,
   QUESTION_TYPE: questionTypes,
   IS_REQUIRED: { Y: "필수", N: "선택" },
+  CONFIRMATION_STATUS: { PENDING: "확인 대기" },
 };
 const titles: Record<string, string> = { programs: "프로그램", lectures: "강연 관리", attendance: "출석 관리", mileage: "마일리지 관리", surveys: "프로그램 만족도 조사" };
-const show = (v: Row[string]) => v === null || v === undefined ? "—" : typeof v === "string" && /^\d{4}-\d{2}-\d{2}T/.test(v) ? new Date(v).toLocaleString("ko-KR") : String(v);
+const show = (v: Row[string]) => v == null ? "—" : typeof v === "string" && /^\d{4}-\d{2}-\d{2}T/.test(v) ? dateText(v, true) : String(v);
 function showField(key: string, value: Row[string], pageId: string) {
   const choices = pageId === "mileage" && key === "STATUS" ? mileageStatuses : valueLabels[key];
-  return typeof value === "string" && choices && Object.hasOwn(choices, value)
-    ? choices[value]
-    : show(value);
+  if (typeof value === "string" && choices && Object.hasOwn(choices, value)) return choices[value];
+  if (/STATUS$|_TYPE$|^IS_/.test(key)) return labelFor(value);
+  if (key.endsWith("_DATE")) return dateText(value);
+  if (typeof value === "number" && /COUNT|MILEAGE|CAPACITY/.test(key)) return value.toLocaleString("ko-KR");
+  return show(value);
 }
 const fieldValue = (v: Row[string] | undefined) => v ?? undefined;
 const options = (rows: Row[], id: string, label: string) => rows.map((r) => ({ value: String(r[id]), label: String(r[label]) }));
@@ -117,11 +132,26 @@ export function EngagementPage({ pageId, user }: { pageId: string; user: User })
   if (["lectures", "attendance", "surveys"].includes(pageId)) columns.push({ key: "detail", header: "상세", render: (row) => <button onClick={() => setSelected(row)}>상세 보기</button> });
 
   return <>
-    <PageHeader title={titles[pageId]} description="검색과 표를 중심으로 조회하고 선택한 업무는 상세 패널에서 처리합니다." />
-    <SearchPanel onSearch={search}>
-      <label>검색<input value={q} onChange={(e) => setQ(e.target.value)} maxLength={100} /></label>
-      {pageId === "lectures" && <label>월<input type="month" value={month} onChange={(e) => { if (e.target.value) { setMonth(e.target.value); setPage(1); } }} /></label>}
-      {["lectures", "attendance"].includes(pageId) && <label>상태<select value={status} onChange={(e) => setStatus(e.target.value)}><option value="">전체</option>{["DRAFT", "RECRUITING", "ATTENDANCE", "COMPLETED", "CANCELLED"].map((s) => <option key={s}>{s}</option>)}</select></label>}
+    <PageHeader title={titles[pageId]} description={<>{descriptions[pageId]}{pageId === "mileage" && <HelpTooltip term="마일리지" />}</>} />
+    <SearchPanel onSearch={search} active={!!query || (pageId === "lectures" && !!month)} onClear={() => {
+      setQuery("");
+      setQ("");
+      setStatus("");
+      setMonth("");
+      setPage(1);
+    }}>
+      {pageId === "mileage" ? (
+        <label>신청 상태
+          <select value={status} onChange={(e) => setStatus(e.target.value)}>
+            <option value="">전체</option>
+            {Object.entries(mileageStatuses).map(([code, label]) => <option key={code} value={code}>{label}</option>)}
+          </select>
+        </label>
+      ) : (
+        <label>검색<input type="search" placeholder={searchHints[pageId]} value={q} onChange={(e) => setQ(e.target.value)} maxLength={100} /></label>
+      )}
+      {pageId === "lectures" && <label>월<input type="month" value={month} onChange={(e) => { setMonth(e.target.value); setPage(1); }} /></label>}
+      {["lectures", "attendance"].includes(pageId) && <label>상태<select value={status} onChange={(e) => setStatus(e.target.value)}><option value="">전체</option>{["DRAFT", "RECRUITING", "ATTENDANCE", "COMPLETED", "CANCELLED"].map((code) => <option key={code} value={code}>{labelFor(code)}</option>)}</select></label>}
       {pageId === "surveys" && (
         <label>상태
           <select value={status} onChange={(e) => setStatus(e.target.value)}>
@@ -131,8 +161,8 @@ export function EngagementPage({ pageId, user }: { pageId: string; user: User })
         </label>
       )}
     </SearchPanel>
-    {pageId === "lectures" && <p className="inline-summary" aria-live="polite">{busy || !monthlySummary ? "월간 현황 조회 중…" : `${month} · 강연 ${show(monthlySummary.LECTURE_COUNT)}건 · 신청 ${show(monthlySummary.REGISTRATION_COUNT)}건 · 확정 출석 ${show(monthlySummary.CONFIRMED_COUNT)}건 · 출석 검토 대기 ${show(monthlySummary.PENDING_COUNT)}건`}</p>}
-    <ActionToolbar><strong>조회 {data.items.length}건</strong><button onClick={() => reload()}>새로고침</button>
+    {pageId === "lectures" && <p className="inline-summary" aria-live="polite">{busy || !monthlySummary ? "월간 현황 조회 중…" : `${month||"전체 기간"} · 강연 ${show(monthlySummary.LECTURE_COUNT)}건 · 신청 ${show(monthlySummary.REGISTRATION_COUNT)}건 · 확정 출석 ${show(monthlySummary.CONFIRMED_COUNT)}건 · 출석 검토 대기 ${show(monthlySummary.PENDING_COUNT)}건`}</p>}
+    <ActionToolbar><strong>{query?"검색 결과 · ":""}현재 페이지 {data.items.length}건</strong><button onClick={() => reload()}>새로고침</button>
       {pageId === "lectures" && <PermissionGuard anyOf={["LECTURE_MANAGE"]}><button onClick={() => edit("강연 등록", "/lectures", "POST", lectureFields())}>강연 등록</button></PermissionGuard>}
       {pageId === "surveys" && <PermissionGuard anyOf={["SATISFACTION_MANAGE"]}><button onClick={() => edit("만족도 조사 등록", "/surveys", "POST", [
         { name: "programId", label: "프로그램", type: "number", options: options(lectureOptions.programs, "PROGRAM_ID", "PROGRAM_NAME") },
@@ -140,7 +170,7 @@ export function EngagementPage({ pageId, user }: { pageId: string; user: User })
         { name: "startDate", label: "시작일", type: "date" }, { name: "endDate", label: "종료일", type: "date" },
       ])}>조사 등록</button></PermissionGuard>}
     </ActionToolbar>
-    {error ? <ErrorState message={error} onRetry={() => reload()} /> : busy ? <LoadingState /> : <DataTable<Row> rows={data.items} columns={columns} rowKey={(row) => String(row.PROGRAM_ID ?? row.LECTURE_ID ?? row.APPLICATION_ID ?? row.SURVEY_ID)} />}
+    {error ? <ErrorState message={error} onRetry={() => reload()} /> : busy ? <LoadingState /> : <DataTable<Row> rows={data.items} columns={columns} rowKey={(row) => String(row[({programs:"PROGRAM_ID",lectures:"LECTURE_ID",attendance:"LECTURE_ID",surveys:"SURVEY_ID",mileage:"APPLICATION_ID"} as Record<string,string>)[pageId]])} />}
     <Pagination page={page} hasNext={data.hasNext} onChange={setPage} />
     <Drawer open={!!selected} title={`${titles[pageId]} 상세`} onClose={() => { setSelected(null); setQr(null); setSurveyResult([]); setResponseId(null); }}>
       {selected && <dl className="detail-grid">{columnsMap[pageId].map((key) => <div key={key} style={{ display: "contents" }}><dt>{labels[key]}</dt><dd>{showField(key, selected[key], pageId)}</dd></div>)}</dl>}
@@ -178,12 +208,24 @@ export function EngagementPage({ pageId, user }: { pageId: string; user: User })
         {selected.SURVEY_STATUS === "OPEN" && user.role === "STUDENT" && user.permissions.includes("SATISFACTION_RESPOND") && !responseId && <button onClick={() => void mutate<{ responseId: number }>(`/surveys/${selected.SURVEY_ID}/responses`, "POST").then((r) => setResponseId(r.responseId)).catch((e) => setError(e.message))}>응답 시작</button>}
       </ActionToolbar>}
       {detailBusy ? <LoadingState /> : detailRows.length > 0 && <DataTable<Row> rows={detailRows} rowKey={(r) => String(r.REGISTRATION_ID ?? r.ATTENDANCE_ID ?? r.QUESTION_ID)} columns={[
-        ...(pageId === "lectures" || pageId === "attendance" ? ["PARTICIPANT_NAME", "STUDENT_NO", "PARTICIPANT_TYPE", "APPLICATION_STATUS", "IS_UNREGISTERED", "CHECKED_AT", "CONFIRMATION_STATUS", "CONFIRMED_BY_LOGIN_ID", "CONFIRMED_AT"] : ["QUESTION_ORDER", "QUESTION_TEXT", "QUESTION_TYPE", "IS_REQUIRED"]).map((key) => ({ key, header: labels[key], render: (r: Row) => key === "APPLICATION_STATUS" ? r.IS_UNREGISTERED === "Y" ? "미신청 현장 출석" : r.STATUS === "REGISTERED" ? r.CHECKED_AT ? "신청" : "미출석" : show(r.STATUS) : key === "PARTICIPANT_TYPE" ? r[key] === "STUDENT" ? "학생" : r[key] === "GUEST" ? "일반" : show(r[key]) : showField(key, r[key], pageId) })),
+        ...(pageId === "lectures" || pageId === "attendance"
+          ? ["PARTICIPANT_NAME", "STUDENT_NO", "PARTICIPANT_TYPE", "APPLICATION_STATUS", "IS_UNREGISTERED", "CHECKED_AT", "CONFIRMATION_STATUS", "CONFIRMED_BY_LOGIN_ID", "CONFIRMED_AT"]
+          : ["QUESTION_ORDER", "QUESTION_TEXT", "QUESTION_TYPE", "IS_REQUIRED"]
+        ).map((key) => ({
+          key,
+          header: labels[key],
+          render: (row: Row) => {
+            if (key !== "APPLICATION_STATUS") return showField(key, row[key], pageId);
+            if (row.IS_UNREGISTERED === "Y") return "미신청 현장 출석";
+            if (row.STATUS === "REGISTERED") return row.CHECKED_AT ? "신청" : "미출석";
+            return labelFor(row.STATUS);
+          },
+        })),
         ...(pageId === "attendance" && user.permissions.includes("LECTURE_ATTENDANCE_CONFIRM") ? [{ key: "review", header: "검토", render: (r: Row) => r.CONFIRMATION_STATUS === "PENDING" ? <><button onClick={() => edit("출석 승인", `/lectures/${selected?.LECTURE_ID}/attendance/${r.ATTENDANCE_ID}/review`, "POST", [{ name: "action", label: "처리", value: "CONFIRMED", options: [{ value: "CONFIRMED", label: "승인" }] }, reason])}>승인</button><button onClick={() => edit("출석 반려", `/lectures/${selected?.LECTURE_ID}/attendance/${r.ATTENDANCE_ID}/review`, "POST", [{ name: "action", label: "처리", value: "REJECTED", options: [{ value: "REJECTED", label: "반려" }] }, reason])}>반려</button></> : r.CONFIRMATION_STATUS === "CONFIRMED" ? <button onClick={() => edit("출석 정정 및 마일리지 회수", `/lectures/${selected?.LECTURE_ID}/attendance/${r.ATTENDANCE_ID}/correct`, "POST", [reason])}>정정</button> : r.CONFIRMATION_STATUS === "REJECTED" && r.CORRECTION_STATUS === "CORRECTED" ? <button onClick={() => edit("출석 재확정", `/lectures/${selected?.LECTURE_ID}/attendance/${r.ATTENDANCE_ID}/reconfirm`, "POST", [{ ...reason, label: "재확정 사유" }])}>재확정</button> : "—" }] : []),
         ...(pageId === "surveys" && responseId ? [{ key: "answer", header: "응답", render: (r: Row) => <button onClick={() => edit("문항 답변", `/survey-responses/${responseId}/answers`, "POST", r.QUESTION_TYPE === "SCORE" ? [{ name: "score", label: "점수 (1~5)", type: "number", min: 1, max: 5 }] : [{ name: "answerText", label: "답변", multiline: true, maxLength: 2000 }], { questionId: r.QUESTION_ID })}>답변</button> }] : []),
       ]} />}
       {(["lectures", "attendance"].includes(pageId)) && selected && <a className="button-link" href={`/api/lectures/${selected.LECTURE_ID}/registrations?format=csv`}>참가·출석 명단 CSV 다운로드</a>}
-      {logsLoaded && <><h3>강연·출석·마일리지 변경 로그</h3>{auditLogs.length ? <DataTable<Row> rows={auditLogs} rowKey={(r) => String(r.LOG_ID)} columns={["PROCESSED_AT", "ACTOR_LOGIN_ID", "TARGET_TYPE", "TARGET_ID", "ACTION_TYPE", "OLD_VALUE", "NEW_VALUE", "REASON"].map((key) => ({ key, header: labels[key] || key, render: (r) => show(r[key]) }))} /> : <p>조회된 로그가 없습니다.</p>}</>}
+      {logsLoaded && <><h3>강연·출석·마일리지 변경 로그</h3>{auditLogs.length ? <DataTable<Row> rows={auditLogs} rowKey={(r) => String(r.LOG_ID)} columns={["PROCESSED_AT", "ACTOR_LOGIN_ID", "TARGET_TYPE", "TARGET_ID", "ACTION_TYPE", "OLD_VALUE", "NEW_VALUE", "REASON"].map((key) => ({ key, header: labels[key], render: (r) => showField(key, r[key], pageId) }))} /> : <p>조회된 로그가 없습니다.</p>}</>}
       {pageId === "surveys" && responseId && <ActionToolbar><button onClick={() => void mutate(`/survey-responses/${responseId}/complete`, "POST").then(() => { setResponseId(null); setSelected(null); reload("만족도 응답을 제출했습니다."); }).catch((e) => setError(e.message))}>응답 제출</button></ActionToolbar>}
       {surveyResult.length > 0 && (
         <>

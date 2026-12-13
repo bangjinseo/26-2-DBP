@@ -1,8 +1,10 @@
+import { HelpTooltip } from "./Guidance";
+import { alignment, useColumnLayout, type Sizing } from "./columnLayout";
 import {
   createContext,
   Fragment,
   useContext,
-  useEffect,
+  useEffect, useLayoutEffect,
   useId,
   useRef,
   useState,
@@ -154,17 +156,19 @@ export function AppLayout({
   children: ReactNode;
   actions?: ReactNode;
 }) {
+  const [collapsed,setCollapsed]=useState(false);
   return (
     <>
       <header className="app-header">
         <strong className="brand">
+          <button className="nav-switch" aria-controls="portal-nav" aria-expanded={!collapsed} onClick={()=>setCollapsed(!collapsed)}>{collapsed?"메뉴 열기":"메뉴 접기"}</button>
           <img src="/kongju-logo.jpg" alt="국립공주대학교" />
           SW중심대학 통합 운영 포털
         </strong>
         <div>{actions}</div>
       </header>
       <div className="app-body">
-        <aside>{sidebar}</aside>
+        <aside id="portal-nav" hidden={collapsed}>{sidebar}</aside>
         <main id="main-content">{children}</main>
       </div>
     </>
@@ -176,7 +180,7 @@ export function PageHeader({
   actions,
 }: {
   title: string;
-  description?: string;
+  description?: ReactNode;
   actions?: ReactNode;
 }) {
   return (
@@ -192,23 +196,29 @@ export function PageHeader({
 export function SearchPanel({
   children,
   onSearch,
+  onClear,
+  active,
 }: {
   children: ReactNode;
   onSearch: (e: FormEvent) => void;
+  onClear?: () => void;
+  active?: boolean;
 }) {
   return (
     <form className="search-panel" onSubmit={onSearch}>
       {children}
       <button type="submit">검색</button>
+      {onClear && <button type="button" onClick={e=>{e.currentTarget.form?.reset();onClear()}}>조건 초기화</button>}
+      {active && <strong className="filter-notice">검색 조건 적용 중</strong>}
     </form>
   );
 }
 export function ActionToolbar({ children }: { children: ReactNode }) {
   return <div className="action-toolbar">{children}</div>;
 }
-export type Column<T> = {
-  key: string;
-  header: string;
+export const TableScope = createContext("portal");
+export type Column<T> = Sizing & {
+  help?:string;
   render: (row: T) => ReactNode;
 };
 export function DataTable<T>({
@@ -231,6 +241,7 @@ export function DataTable<T>({
   renderExpandedRow?: (row: T) => ReactNode;
 }) {
   const selectable = selectedKeys !== undefined && onSelectionChange;
+  const layout=useColumnLayout(columns,!!selectable,useContext(TableScope)+":"+caption,rows);
   const keys = rows.map(rowKey);
   const allSelected = keys.length > 0 && keys.every((key) => selectedKeys?.has(key));
   function toggle(key: string | number, checked: boolean) {
@@ -240,13 +251,19 @@ export function DataTable<T>({
     onSelectionChange(next);
   }
   return rows.length ? (
-    <div className="table-scroll">
-      <table>
+    <div className="table-scroll" ref={layout.ref}>
+      {!layout.stacked && layout.custom && <button type="button" className="reset-widths" onClick={layout.reset}>열 너비 초기화</button>}
+      {layout.guide!==null && <span aria-hidden="true" className="column-guide" style={{left:layout.guide}}/>}
+      <table className={layout.stacked?"stacked":undefined}>
         <caption className="sr-only">{caption}</caption>
+        {!layout.stacked && <colgroup>
+          {selectable && <col style={{width:40}}/>}
+          {columns.map((c,i)=><col key={c.key} style={{width:layout.widths[i]}}/>)}
+        </colgroup>}
         <thead>
           <tr>
             {selectable && (
-              <th scope="col">
+              <th className="selection" scope="col"><span>전체 선택</span>
                 <input
                   type="checkbox"
                   aria-label="현재 목록 전체 선택"
@@ -259,9 +276,9 @@ export function DataTable<T>({
                 />
               </th>
             )}
-            {columns.map((c) => (
-              <th scope="col" key={c.key}>
-                {c.header}
+            {columns.map((c,i) => (
+              <th scope="col" key={c.key} data-align={alignment(c)}>
+                {c.header}{!layout.stacked&&<HelpTooltip term={c.help??c.header}/>}{layout.handle(i)}
               </th>
             ))}
           </tr>
@@ -270,9 +287,9 @@ export function DataTable<T>({
           {rows.map((r) => {
             const key = rowKey(r);
             return <Fragment key={key}>
-            <tr>
+            <tr className={selectedKeys?.has(key)?"selected":undefined}>
               {selectable && (
-                <td>
+                <td className="selection" data-label="선택">
                   <input
                     type="checkbox"
                     aria-label={`${key} 선택`}
@@ -282,7 +299,7 @@ export function DataTable<T>({
                 </td>
               )}
               {columns.map((c) => (
-                <td key={c.key}>{c.render(r)}</td>
+                <td key={c.key} data-align={alignment(c)}>{layout.stacked&&<span className="cell-label">{c.header}<HelpTooltip term={c.help??c.header}/></span>}<div className="cell-content">{c.render(r)}</div></td>
               ))}
             </tr>
             {expandedKey === key && renderExpandedRow && (
@@ -350,17 +367,18 @@ function Dialog({
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const id = useId();
-  useEffect(() => {
+  useLayoutEffect(() => {
     const d = ref.current;
     if (open && !d?.open) d?.showModal();
     if (!open && d?.open) d.close();
+    return () => { if (d?.open) d.close(); };
   }, [open]);
   return (
     <dialog
       ref={ref}
       className={drawer ? "drawer" : "modal"}
       aria-labelledby={id}
-      onCancel={onClose}
+      onCancel={(event) => { event.preventDefault(); onClose(); }}
     >
       <header>
         <h2 id={id}>{title}</h2>

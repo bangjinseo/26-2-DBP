@@ -77,28 +77,58 @@ export function EditForm({
   spec,
   onClose,
   onSaved,
+  embedded,
+  onBusy,
+  children,
 }: {
   spec: FormSpec;
   onClose: () => void;
-  onSaved: () => void;
+  onSaved: (result: Record<string, number>) => void;
+  embedded?: boolean;
+  onBusy?: (busy: boolean) => void;
+  children?: React.ReactNode;
 }) {
   const [busy, setBusy] = useState(false),
     [error, setError] = useState("");
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (busy) return;
     const data = { ...formValues(e.currentTarget, spec.fields), ...spec.extra };
     setBusy(true);
+    onBusy?.(true);
     setError("");
     try {
-      await mutate(spec.path, spec.method, data);
-      onSaved();
+      const result = await mutate<Record<string, number>>(
+        spec.path,
+        spec.method,
+        data,
+      );
+      onSaved(result);
     } catch (e) {
       setError((e as Error).message);
     } finally {
       setBusy(false);
+      onBusy?.(false);
     }
   }
-  return (
+  const form = (
+    <form className="form-stack" onSubmit={submit}>
+      <Fields fields={spec.fields} />
+      {children}
+      {error && <ErrorState message={error} />}
+      <footer>
+        <button type="button" disabled={busy} onClick={onClose}>
+          취소
+        </button>
+        <button type="submit" disabled={busy}>
+          {busy ? "저장 중" : "저장"}
+        </button>
+      </footer>
+    </form>
+  );
+  return embedded ? (
+    form
+  ) : (
     <Modal
       open
       title={spec.title}
@@ -106,18 +136,7 @@ export function EditForm({
         if (!busy) onClose();
       }}
     >
-      <form className="form-stack" onSubmit={submit}>
-        <Fields fields={spec.fields} />
-        {error && <ErrorState message={error} />}
-        <footer>
-          <button type="button" disabled={busy} onClick={onClose}>
-            취소
-          </button>
-          <button type="submit" disabled={busy}>
-            {busy ? "저장 중" : "저장"}
-          </button>
-        </footer>
-      </form>
+      {form}
     </Modal>
   );
 }
