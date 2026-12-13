@@ -197,7 +197,7 @@ test("reset link survives StrictMode and removes token from address bar", async 
   await expect(
     page.getByRole("heading", { name: "비밀번호 재설정", exact: true }),
   ).toBeVisible();
-  await expect(page).toHaveURL("https://localhost:5173/");
+  await expect(page).toHaveURL("/");
   await page
     .getByLabel("새 비밀번호 (12자 이상, 72바이트 이하)")
     .fill("New-password-123!");
@@ -263,11 +263,84 @@ test("sidebar accordion collapses, keeps state across navigation, and hides empt
 test("student sees only groups with permitted menus", async ({ page }) => {
   await mock(page);
   await page.goto("/");
-  await expect(page.getByRole("button", { name: "학생 관리", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "마이페이지", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "내 정보", exact: true })).toBeVisible();
   for (const hidden of ["사업비 관리", "프로그램 운영", "시스템 관리"])
     await expect(page.getByRole("button", { name: hidden, exact: true })).toHaveCount(0);
   await page.screenshot({ path: "test-results/sidebar-student.png", fullPage: true });
 });
+test("student uses the change form, sees one current status and sees the quota error", async ({ page }) => {
+  await mock(page);
+  let submissions = 0;
+  await page.route("**/api/students/change-requests", (route) => route.fulfill({
+    json: { items: submissions ? [{ REQUEST_STATUS: "PENDING" }] : [], hasNext: false },
+  }));
+  await page.route("**/api/students/1/change-requests", (route) => {
+    submissions++;
+    return submissions === 3
+      ? route.fulfill({ status: 429, json: { error: "최근 14일 동안 변경 요청을 2회 신청했습니다." } })
+      : route.fulfill({ status: 201, json: { id: submissions } });
+  });
+
+  await page.goto("/");
+  await page.getByRole("button", { name: "내 정보 변경요청", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "내 정보 변경요청", exact: true })).toBeVisible();
+  const latest = page.getByRole("region", { name: "최근 변경 요청 상태" }).getByRole("status");
+  await expect(latest).toHaveText("변경 요청 내역이 없습니다.");
+  await expect(page.getByText("본인 정보만 조회됩니다.")).toHaveCount(0);
+  await expect(page.getByRole("table")).toHaveCount(0);
+  for (const label of ["검색", "상세", "이전", "다음"])
+    await expect(page.getByRole("button", { name: label, exact: true })).toHaveCount(0);
+
+  for (const number of [1, 2, 3]) {
+    await page.getByRole("button", { name: "변경 신청", exact: true }).click();
+    const form = page.getByRole("dialog", { name: "내 정보 변경요청", exact: true });
+    await expect(form.getByLabel("이메일", { exact: true })).toHaveValue(row.EMAIL);
+    await form.getByLabel("이메일", { exact: true }).fill(`change${number}@example.invalid`);
+    await form.getByRole("button", { name: "저장", exact: true }).click();
+    if (number < 3) {
+      await expect(form).toBeHidden();
+      await expect(latest).toHaveText("승인 대기");
+    } else {
+      await expect(form.getByRole("alert")).toContainText("최근 14일 동안 변경 요청을 2회 신청했습니다.");
+    }
+  }
+});
+
+test("administrator retains the student requests list and can approve or reject", async ({ page }) => {
+  await mock(page, master);
+  const requests = [1, 2].map((id) => ({
+    ...row,
+    STUDENT_NAME: `요청 학생 ${id}`,
+    REQUEST_ID: id,
+    REQUEST_STATUS: "PENDING",
+    REQUESTED_AT: "2026-12-13T10:00:00",
+  }));
+  await page.route("**/api/students/change-requests?**", (route) =>
+    route.fulfill({ json: { items: requests, hasNext: false } }),
+  );
+  await page.route("**/api/students/change-requests/*", (route) => {
+    const item = requests.find((entry) => String(entry.REQUEST_ID) === new URL(route.request().url()).pathname.split("/").at(-1))!;
+    if (route.request().method() === "PATCH") {
+      item.REQUEST_STATUS = route.request().postDataJSON().action;
+      return route.fulfill({ json: { message: "처리되었습니다." } });
+    }
+    return route.fulfill({ json: { request: item, items: [] } });
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "학생정보 변경 요청", exact: true }).click();
+  await expect(page.getByLabel("처리 상태")).toBeVisible();
+  for (const [name, action] of [["요청 학생 1", "승인"], ["요청 학생 2", "반려"]]) {
+    const entry = page.getByRole("row").filter({ hasText: name });
+    await entry.getByRole("button", { name: "상세", exact: true }).click();
+    await page.getByRole("dialog", { name: "학생정보 변경 요청 상세" }).getByRole("button", { name: action, exact: true }).click();
+    const form = page.getByRole("dialog", { name: action, exact: true });
+    await form.getByLabel("처리 사유").fill("테스트 처리 사유");
+    await form.getByRole("button", { name: "저장", exact: true }).click();
+    await expect(entry.getByRole("cell", { name: action, exact: true })).toBeVisible();
+  }
+});
+
 test("integrated budget and lecture workspaces use the common portal shell", async ({ page }) => {
   await mock(page, master);
   await page.goto("/");

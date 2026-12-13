@@ -47,9 +47,9 @@
 | GET /students | page, q? (이름/학번) | 본인/관리 범위 목록 |
 | GET /students/codes | 없음 | `{statuses,departments}` 활성 기준정보 |
 | GET /students/:id | 없음 | `{student,history}`; 다른 학생 조회는 404 |
-| POST /students/:id/change-requests | mobilePhone?, email?, smsYn? (Y/N) | STUDENT_CHANGE_REQUEST + 본인. 실제 변경 항목 필요 |
-| GET /students/change-requests | page, status? | 본인/관리 범위 요청 목록 |
-| GET /students/change-requests/:id | 없음 | `{request,items}` 요청 상세 전후 값 |
+| POST /students/:id/change-requests | mobilePhone?, email?, smsYn? (Y/N) | STUDENT_CHANGE_REQUEST + 본인. 직전 14일 동안 접수한 요청이 2건이면 429 |
+| GET /students/change-requests | 관리자만 page, status? 사용 | 학생은 최신 본인 요청의 `REQUEST_STATUS`만 `{items,hasNext:false}`로 받음. 관리자는 이력 목록 조회 |
+| GET /students/change-requests/:id | 없음 | ADMIN/MASTER + STUDENT_MANAGE_READ. `{request,items}` 요청 상세 전후 값 |
 | PATCH /students/change-requests/:id | action (APPROVED/REJECTED), reason | ADMIN/MASTER + STUDENT_MANAGE |
 | PATCH /students/:id/status | status (학적코드), reason | ADMIN/MASTER + STUDENT_MANAGE |
 
