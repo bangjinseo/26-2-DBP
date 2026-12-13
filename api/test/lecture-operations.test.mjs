@@ -41,6 +41,7 @@ test("monthly lecture summary binds the requested month and aggregates once per 
   assert.equal(summaryQuery.binds.from_date, "2026-12-01");
   assert.equal(summaryQuery.binds.to_date, "2026-12-31");
   assert.match(summaryQuery.sql, /SELECT COUNT\(\*\) FROM lecture_registration/);
+  assert.match(summaryQuery.sql, /a\.is_unregistered='Y'/);
   assert.deepEqual(h.events, ["commit", "close", "commit", "close"]);
 });
 
@@ -65,14 +66,40 @@ test("anonymous public registration retains the guest policy", async () => {
 });
 
 test("attendance correction forwards the session actor and reason to the atomic workflow", async () => {
-  const h = setup({ permissions: ["LECTURE_ATTENDANCE_CONFIRM", "MILEAGE_PROCESS"] });
+  const h = setup({ user: { USER_ID: 2, LOGIN_ID: "admin", USER_TYPE: "ADMIN", STUDENT_ID: null },
+    permissions: ["LECTURE_ATTENDANCE_CONFIRM", "MILEAGE_PROCESS"],
+    handler: (sql) => sql.includes("SELECT COUNT(*) allowed FROM lecture_event") ? { rows: [{ ALLOWED: 1 }] } : { rows: [] } });
   await h.req("post", "/lectures/12/attendance/31/correct", { reason: "잘못 확인한 출석" , actorId: 999 }, true).expect(200);
   const call = h.calls.find(({ sql }) => sql.includes("lecture_correction_workflow.correct_attendance"));
-  assert.deepEqual(call.binds, { actor: 101, lecture: 12, attendance: 31, reason: "잘못 확인한 출석" });
+  assert.deepEqual(call.binds, { actor: 2, lecture: 12, attendance: 31, reason: "잘못 확인한 출석" });
 });
 
 test("user without attendance permission cannot correct attendance", async () => {
   const h = setup({ permissions: ["LECTURE_READ"] });
   await h.req("post", "/lectures/12/attendance/31/correct", { reason: "forged" }, true).expect(403);
+  assert.equal(h.calls.some(({ sql }) => sql.includes("lecture_correction_workflow.correct_attendance")), false);
+});
+
+test("assigned lecture roster returns one-row-safe summary and includes the no-show roster", async () => {
+  const h = setup({ user: { USER_ID: 2, LOGIN_ID: "admin", USER_TYPE: "ADMIN", STUDENT_ID: null },
+    permissions: ["LECTURE_MANAGE"], handler: (sql) => {
+      if (sql.includes("SELECT COUNT(*) allowed FROM lecture_event")) return { rows: [{ ALLOWED: 1 }] };
+      if (sql.includes("registration_count")) return { rows: [{ REGISTRATION_COUNT: 1, STUDENT_REGISTRATION_COUNT: 1, GUEST_REGISTRATION_COUNT: 0, ATTENDANCE_COUNT: 0, UNREGISTERED_COUNT: 0, PENDING_COUNT: 0, CONFIRMED_COUNT: 0, REJECTED_COUNT: 0, ABSENT_COUNT: 1 }] };
+      if (sql.includes("FROM lecture_registration r LEFT JOIN student")) return { rows: [{ REGISTRATION_ID: 1, STUDENT_ID: 1, STATUS: "REGISTERED", ATTENDANCE_ID: null }] };
+      return { rows: [] };
+    } });
+  const response = await h.req("get", "/lectures/12/registrations", undefined, true).expect(200);
+  assert.equal(response.body.registrations.length, 1);
+  assert.equal(response.body.summary.ABSENT_COUNT, 1);
+  const listSql = h.calls.find(({ sql }) => sql.includes("FROM lecture_registration r LEFT JOIN student"))?.sql;
+  assert.match(listSql, /LEFT JOIN lecture_attendance/);
+  assert.match(listSql, /LEFT JOIN user_account/);
+});
+
+test("professor with a lecture permission is denied outside assigned lecture scope", async () => {
+  const h = setup({ user: { USER_ID: 55, LOGIN_ID: "prof", USER_TYPE: "PROFESSOR", STUDENT_ID: null },
+    permissions: ["LECTURE_ATTENDANCE_CONFIRM"],
+    handler: (sql) => sql.includes("SELECT COUNT(*) allowed FROM lecture_event") ? { rows: [{ ALLOWED: 0 }] } : { rows: [] } });
+  await h.req("post", "/lectures/12/attendance/31/correct", { reason: "정정" }, true).expect(403);
   assert.equal(h.calls.some(({ sql }) => sql.includes("lecture_correction_workflow.correct_attendance")), false);
 });

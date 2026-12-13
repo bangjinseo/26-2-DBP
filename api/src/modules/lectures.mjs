@@ -17,6 +17,26 @@ async function lectureReader(c, user, lectureId) {
   ensure(Number(allowed?.ALLOWED) === 1, 403, "담당 강연만 조회할 수 있습니다.");
 }
 
+async function lectureOperationsSummary(c, lectureId) {
+  return one(c,
+    `SELECT
+       (SELECT COUNT(*) FROM lecture_registration r WHERE r.lecture_id=:lecture AND r.status='REGISTERED'
+          AND NOT EXISTS(SELECT 1 FROM lecture_attendance a WHERE a.lecture_id=r.lecture_id AND a.registration_id=r.registration_id AND a.is_unregistered='Y')) registration_count,
+       (SELECT COUNT(*) FROM lecture_registration r WHERE r.lecture_id=:lecture AND r.status='REGISTERED' AND r.participant_type='STUDENT'
+          AND NOT EXISTS(SELECT 1 FROM lecture_attendance a WHERE a.lecture_id=r.lecture_id AND a.registration_id=r.registration_id AND a.is_unregistered='Y')) student_registration_count,
+       (SELECT COUNT(*) FROM lecture_registration r WHERE r.lecture_id=:lecture AND r.status='REGISTERED' AND r.participant_type='GUEST'
+          AND NOT EXISTS(SELECT 1 FROM lecture_attendance a WHERE a.lecture_id=r.lecture_id AND a.registration_id=r.registration_id AND a.is_unregistered='Y')) guest_registration_count,
+       (SELECT COUNT(*) FROM lecture_attendance a WHERE a.lecture_id=:lecture) attendance_count,
+       (SELECT COUNT(*) FROM lecture_attendance a WHERE a.lecture_id=:lecture AND a.is_unregistered='Y') unregistered_count,
+       (SELECT COUNT(*) FROM lecture_attendance a WHERE a.lecture_id=:lecture AND a.confirmation_status='PENDING') pending_count,
+       (SELECT COUNT(*) FROM lecture_attendance a WHERE a.lecture_id=:lecture AND a.confirmation_status='CONFIRMED') confirmed_count,
+       (SELECT COUNT(*) FROM lecture_attendance a WHERE a.lecture_id=:lecture AND a.confirmation_status='REJECTED') rejected_count,
+       (SELECT COUNT(*) FROM lecture_registration r WHERE r.lecture_id=:lecture AND r.status='REGISTERED'
+          AND NOT EXISTS(SELECT 1 FROM lecture_attendance a WHERE a.lecture_id=r.lecture_id AND a.registration_id=r.registration_id)) absent_count
+       FROM dual`, { lecture: lectureId },
+  );
+}
+
 export function publicLecturesRouter(db) {
   const r = Router();
   r.get("/public/lectures/:id", async (req, res) => {
@@ -118,7 +138,9 @@ export function lecturesRouter(db) {
          FROM (
            SELECT e.lecture_id,
              (SELECT COUNT(*) FROM lecture_registration r
-               WHERE r.lecture_id=e.lecture_id AND r.status='REGISTERED') registration_count,
+               WHERE r.lecture_id=e.lecture_id AND r.status='REGISTERED'
+                 AND NOT EXISTS(SELECT 1 FROM lecture_attendance a WHERE a.lecture_id=r.lecture_id
+                                  AND a.registration_id=r.registration_id AND a.is_unregistered='Y')) registration_count,
              (SELECT COUNT(*) FROM lecture_attendance a
                WHERE a.lecture_id=e.lecture_id AND a.confirmation_status='CONFIRMED') confirmed_count,
              (SELECT COUNT(*) FROM lecture_attendance a
@@ -160,8 +182,17 @@ export function lecturesRouter(db) {
       await lectureReader(c, req.user, lectureId);
       const lecture = await one(c, "SELECT * FROM v_lecture_admin WHERE lecture_id=:lecture", { lecture: lectureId });
       ensure(lecture, 404, "강연이 없습니다.");
-      return { lecture };
+      return { lecture, summary: await lectureOperationsSummary(c, lectureId) };
     }));
+  });
+
+  r.get("/lectures/:id/summary", permit(...readPermissions), async (req, res) => {
+    const lectureId = id(req.params.id);
+    const summary = await db.transaction(async (c) => {
+      await lectureReader(c, req.user, lectureId);
+      return lectureOperationsSummary(c, lectureId);
+    });
+    res.json({ summary });
   });
 
   r.patch("/lectures/:id", permit("LECTURE_MANAGE"), async (req, res) => {
@@ -195,19 +226,26 @@ export function lecturesRouter(db) {
 
   r.get("/lectures/:id/registrations", permit("LECTURE_MANAGE", "LECTURE_ATTENDANCE_CONFIRM"), async (req, res) => {
     const lecture = id(req.params.id);
-    const registrations = await db.transaction((c) => rows(c,
+    const result = await db.transaction(async (c) => {
+      await lectureReader(c, req.user, lecture);
+      const registrations = await rows(c,
       `SELECT r.registration_id,r.lecture_id,r.student_id,r.participant_name,r.participant_type,r.contact_info,
-              r.registered_at,r.status,a.attendance_id,a.checked_at,a.attendance_type,a.confirmation_status,
-              a.is_unregistered,a.confirmed_by,a.confirmed_at
-         FROM lecture_registration r LEFT JOIN lecture_attendance a
+              s.student_no,s.student_name,r.registered_at,r.status,a.attendance_id,a.checked_at,a.attendance_type,a.confirmation_status,
+              r.status registration_status,CASE WHEN a.is_unregistered='Y' THEN 'UNREGISTERED' ELSE r.status END application_status,
+              a.is_unregistered,a.confirmed_by,u.login_id confirmed_by_login_id,a.confirmed_at
+         FROM lecture_registration r LEFT JOIN student s ON s.student_id=r.student_id
+         LEFT JOIN lecture_attendance a
            ON a.lecture_id=r.lecture_id AND a.registration_id=r.registration_id
+         LEFT JOIN user_account u ON u.user_id=a.confirmed_by
         WHERE r.lecture_id=:lecture ORDER BY r.registered_at`, { lecture },
-    ));
+      );
+      return { registrations, summary: await lectureOperationsSummary(c, lecture) };
+    });
     if (String(req.query.format).toLowerCase() === "csv") {
-      const headers = ["REGISTRATION_ID", "STUDENT_ID", "PARTICIPANT_NAME", "PARTICIPANT_TYPE", "CONTACT_INFO", "REGISTERED_AT", "STATUS", "CHECKED_AT", "CONFIRMATION_STATUS"];
-      return res.type("text/csv").attachment(`lecture-${lecture}-registrations.csv`).send(csvText(headers, registrations));
+      const headers = ["REGISTRATION_ID", "STUDENT_ID", "STUDENT_NO", "STUDENT_NAME", "PARTICIPANT_NAME", "PARTICIPANT_TYPE", "CONTACT_INFO", "REGISTERED_AT", "STATUS", "REGISTRATION_STATUS", "APPLICATION_STATUS", "IS_UNREGISTERED", "ATTENDANCE_ID", "ATTENDANCE_TYPE", "CHECKED_AT", "CONFIRMATION_STATUS", "CONFIRMED_BY", "CONFIRMED_BY_LOGIN_ID", "CONFIRMED_AT"];
+      return res.type("text/csv").attachment(`lecture-${lecture}-roster.csv`).send(csvText(headers, result.registrations));
     }
-    res.json({ registrations });
+    res.json(result);
   });
 
   r.post("/lectures/:id/registrations/import", permit("LECTURE_MANAGE"), async (req, res) => {
@@ -252,17 +290,25 @@ export function lecturesRouter(db) {
   });
 
   r.get("/lectures/:id/attendance", permit("LECTURE_ATTENDANCE_CONFIRM", "LECTURE_MANAGE"), async (req, res) => {
-    const attendance = await db.transaction((c) => rows(c,
+    const lecture = id(req.params.id);
+    const result = await db.transaction(async (c) => {
+      await lectureReader(c, req.user, lecture);
+      const attendance = await rows(c,
       `SELECT a.attendance_id,a.lecture_id,a.registration_id,a.student_id,a.is_unregistered,
-              r.participant_name,r.participant_type,r.contact_info,a.checked_at,a.attendance_type,
+              s.student_no,s.student_name,r.participant_name,r.participant_type,r.contact_info,r.status registration_status,
+              a.checked_at,a.attendance_type,
               a.confirmation_status,a.confirmed_by,a.confirmed_at,
+              u.login_id confirmed_by_login_id,
               (SELECT c.status FROM lecture_attendance_correction c
                 WHERE c.correction_id=(SELECT MAX(c2.correction_id) FROM lecture_attendance_correction c2
                                         WHERE c2.attendance_id=a.attendance_id)) correction_status
          FROM lecture_attendance a JOIN lecture_registration r ON r.registration_id=a.registration_id
-        WHERE a.lecture_id=:lecture ORDER BY a.checked_at`, { lecture: id(req.params.id) },
-    ));
-    res.json({ attendance });
+         LEFT JOIN student s ON s.student_id=a.student_id LEFT JOIN user_account u ON u.user_id=a.confirmed_by
+        WHERE a.lecture_id=:lecture ORDER BY a.checked_at`, { lecture },
+      );
+      return { attendance, summary: await lectureOperationsSummary(c, lecture) };
+    });
+    res.json(result);
   });
 
   r.post("/lectures/:lectureId/attendance/:attendanceId/review", permit("LECTURE_ATTENDANCE_CONFIRM"), async (req, res) => {
@@ -274,24 +320,52 @@ export function lecturesRouter(db) {
   });
 
   r.post("/lectures/:lectureId/attendance/:attendanceId/correct", permit("LECTURE_ATTENDANCE_CONFIRM"), async (req, res) => {
-    await db.transaction((c) => c.execute("BEGIN lecture_correction_workflow.correct_attendance(:actor,:lecture,:attendance,:reason); END;", {
-      actor: req.user.userId, lecture: id(req.params.lectureId), attendance: id(req.params.attendanceId),
-      reason: text(req.body.reason, "정정 사유", 500),
-    }));
+    await db.transaction(async (c) => {
+      const lecture = id(req.params.lectureId);
+      await lectureReader(c, req.user, lecture);
+      await c.execute("BEGIN lecture_correction_workflow.correct_attendance(:actor,:lecture,:attendance,:reason); END;", {
+        actor: req.user.userId, lecture, attendance: id(req.params.attendanceId),
+        reason: text(req.body.reason, "정정 사유", 500),
+      });
+    });
     res.json({ message: "출석 정정과 연결 마일리지 회수가 완료되었습니다." });
   });
 
   r.post("/lectures/:lectureId/attendance/:attendanceId/reconfirm", permit("LECTURE_ATTENDANCE_CONFIRM"), async (req, res) => {
-    await db.transaction((c) => c.execute("BEGIN lecture_correction_workflow.reconfirm_attendance(:actor,:lecture,:attendance,:reason); END;", {
-      actor: req.user.userId, lecture: id(req.params.lectureId), attendance: id(req.params.attendanceId),
-      reason: text(req.body.reason, "재확정 사유", 500),
-    }));
+    await db.transaction(async (c) => {
+      const lecture = id(req.params.lectureId);
+      await lectureReader(c, req.user, lecture);
+      await c.execute("BEGIN lecture_correction_workflow.reconfirm_attendance(:actor,:lecture,:attendance,:reason); END;", {
+        actor: req.user.userId, lecture, attendance: id(req.params.attendanceId),
+        reason: text(req.body.reason, "재확정 사유", 500),
+      });
+    });
     res.json({ message: "출석 재확정 처리가 완료되었습니다." });
   });
 
   r.post("/lectures/:id/confirm-attendance", permit("LECTURE_ATTENDANCE_CONFIRM"), async (req, res) => {
     await db.transaction((c) => c.execute("BEGIN lecture_workflow.confirm_attendance(:actor,:lecture); END;", { actor: req.user.userId, lecture: id(req.params.id) }));
     res.json({ message: "출석이 확정되었습니다." });
+  });
+
+  r.get("/lectures/:id/logs", permit("LECTURE_READ", "LECTURE_MANAGE", "LECTURE_ATTENDANCE_CONFIRM", "MILEAGE_READ", "MILEAGE_PROCESS"), async (req, res) => {
+    const lecture = id(req.params.id);
+    const logs = await db.transaction(async (c) => {
+      await lectureReader(c, req.user, lecture);
+      return rows(c,
+        `SELECT l.log_id,l.actor_user_id,u.login_id actor_login_id,l.target_type,l.target_id,l.action_type,
+                DBMS_LOB.SUBSTR(l.old_value,1000,1) old_value,DBMS_LOB.SUBSTR(l.new_value,1000,1) new_value,
+                l.processed_at,l.reason
+           FROM change_log l LEFT JOIN user_account u ON u.user_id=l.actor_user_id
+          WHERE (l.target_type='LECTURE' AND l.target_id=:lecture)
+             OR (l.target_type='LECTURE_MILEAGE' AND l.target_id=:lecture)
+             OR (l.target_type='MILEAGE' AND l.target_id IN (SELECT application_id FROM mileage_application WHERE lecture_id=:lecture))
+             OR (l.target_type='LECTURE_QR' AND l.target_id IN (SELECT token_id FROM lecture_qr_token WHERE lecture_id=:lecture))
+             OR (l.target_type='LECTURE_ATTENDANCE' AND l.target_id IN (SELECT attendance_id FROM lecture_attendance WHERE lecture_id=:lecture))
+          ORDER BY l.processed_at DESC,l.log_id DESC`, { lecture },
+      );
+    });
+    res.json({ logs });
   });
 
   r.get("/admin/lecture-logs", master, async (req, res) => {

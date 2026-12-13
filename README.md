@@ -200,7 +200,7 @@ Oracle AI Database 26ai Free와 SQL Developer의 스크립트 실행(F5)을 기�
 | 6 | `sql/03_satisfaction_seed.sql` | 만족도 권한 부여와 가상 조사·응답 데이터 |
 | 7 | `sql/10_budget_operations.sql` | 예산 수립·복사·상태변경·전용·부서이관·시뮬레이션 확정 패키지 |
 | 8 | `sql/10_lecture_workflow.sql` | 강연 등록·신청·QR 출석·출석 확정·마일리지·만족도 연결 |
-| 9 | `sql/13_lecture_attendance_correction.sql` | 출석 정정·마일리지 회수와 재확정 패키지 |
+| 9 | `sql/13_lecture_attendance_correction.sql` | 출석 정정 이력·마일리지 회수와 재확정 패키지, 신청 집계 뷰 보정 |
 | 10 | `sql/03_queries.sql` | Q01~Q09와 Q12, 입력조건·예상값 |
 | 11 | `sql/06_satisfaction_queries.sql` | Q10/Q11과 만족도 공통로그 조회 |
 | 12 | `sql/04_tests.sql` | 학생·TOPCIT·마일리지·예산 오류·경계·권한·로그·롤백 자동 검증 |

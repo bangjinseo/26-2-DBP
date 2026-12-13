@@ -18,6 +18,21 @@ CREATE TABLE lecture_attendance_correction (
 );
 CREATE INDEX ix_lecture_correction_attendance ON lecture_attendance_correction(attendance_id,status,correction_id);
 
+-- 명단의 미신청 현장 참석자를 신청 수에 중복 포함하지 않도록 기존 뷰 집계를 보정한다.
+CREATE OR REPLACE VIEW v_lecture_admin AS
+SELECT e.lecture_id,e.program_id,p.detail_program_name program_name,e.title,e.lecturer_name,
+ e.location,e.lecture_start_at,e.lecture_end_at,e.capacity,e.mileage_standard_id,e.status,
+ e.created_by,e.created_at,e.professor_id,pr.name professor_name,
+ COUNT(DISTINCT CASE WHEN r.status='REGISTERED' AND NVL(a.is_unregistered,'N')='N' THEN r.registration_id END) registration_count,
+ COUNT(DISTINCT CASE WHEN a.confirmation_status='PENDING' THEN a.attendance_id END) pending_attendance_count,
+ COUNT(DISTINCT CASE WHEN a.confirmation_status='CONFIRMED' THEN a.attendance_id END) confirmed_attendance_count
+FROM lecture_event e JOIN program p ON p.program_id=e.program_id
+LEFT JOIN professor pr ON pr.professor_id=e.professor_id
+LEFT JOIN lecture_registration r ON r.lecture_id=e.lecture_id
+LEFT JOIN lecture_attendance a ON a.lecture_id=e.lecture_id
+GROUP BY e.lecture_id,e.program_id,p.detail_program_name,e.title,e.lecturer_name,e.location,
+ e.lecture_start_at,e.lecture_end_at,e.capacity,e.mileage_standard_id,e.status,e.created_by,e.created_at,e.professor_id,pr.name;
+
 CREATE OR REPLACE PACKAGE lecture_correction_workflow AS
  PROCEDURE correct_attendance(p_actor NUMBER,p_lecture NUMBER,p_attendance NUMBER,p_reason VARCHAR2);
  PROCEDURE reconfirm_attendance(p_actor NUMBER,p_lecture NUMBER,p_attendance NUMBER,p_reason VARCHAR2);
