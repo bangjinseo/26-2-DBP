@@ -24,6 +24,7 @@ import {
 } from "../components";
 import { request } from "../api";
 import { EditForm, type FormSpec, type Field } from "./Forms";
+import { studentChangeForm } from "./StudentChangeRequestsPage";
 type Row = Record<string, string | number | null>;
 type List = { items: Row[]; hasNext: boolean };
 const reason: Field = { name: "reason", label: "처리 사유", maxLength: 500 };
@@ -433,8 +434,8 @@ export function PortalPage({ pageId, user }: { pageId: string; user: User }) {
           columns={columns}
           rowKey={(r) =>
             String(
-              r.STUDENT_ID ??
-                r.REQUEST_ID ??
+              r.REQUEST_ID ??
+                r.STUDENT_ID ??
                 r.USER_ID ??
                 r.SCORE_ID ??
                 r.ROUND_ID,
@@ -487,41 +488,7 @@ export function PortalPage({ pageId, user }: { pageId: string; user: User }) {
                 <ActionToolbar>
                   {user.role === "STUDENT" && (
                     <PermissionGuard anyOf={["STUDENT_CHANGE_REQUEST"]}>
-                      <button
-                        onClick={() =>
-                          edit(
-                            "학생정보 변경 요청",
-                            `/students/${selected.STUDENT_ID}/change-requests`,
-                            "POST",
-                            [
-                              {
-                                name: "mobilePhone",
-                                label: "연락처",
-                                value: selected.MOBILE_PHONE ?? "",
-                                required: false,
-                                maxLength: 20,
-                              },
-                              {
-                                name: "email",
-                                label: "이메일",
-                                type: "email",
-                                value: selected.EMAIL ?? "",
-                                required: false,
-                                maxLength: 100,
-                              },
-                              {
-                                name: "smsYn",
-                                label: "SMS 수신 동의",
-                                value: selected.SMS_YN ?? "N",
-                                options: [
-                                  { value: "Y", label: "동의" },
-                                  { value: "N", label: "미동의" },
-                                ],
-                              },
-                            ],
-                          )
-                        }
-                      >
+                      <button onClick={() => setForm(studentChangeForm(selected))}>
                         변경 요청
                       </button>
                     </PermissionGuard>

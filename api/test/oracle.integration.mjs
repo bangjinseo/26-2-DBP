@@ -165,18 +165,23 @@ test(
         },
       );
       await t.test(
-        "student change request approval and repeated approval failure",
+        "students see their latest status and admins retain review; 14-day quota follows submission time",
         async () => {
+          await c.execute(
+            `UPDATE student_change_request
+                SET requested_at=CAST(SYSTIMESTAMP AS TIMESTAMP)-INTERVAL '15' DAY
+              WHERE student_id=:id`,
+            { id: student.STUDENT_ID },
+          );
+          const path = `/students/${student.STUDENT_ID}/change-requests`;
+          const requests = "/students/change-requests";
           const mail = `integration-${Date.now()}@example.invalid`;
-          const r = await call(
-            "post",
-            `/students/${student.STUDENT_ID}/change-requests`,
-            { email: mail, actor: master.USER_ID },
-            studentCookie,
-          ).expect(201);
+          const first = await call("post", path, { email: mail }, studentCookie).expect(201);
+          const submitted = await call("get", requests, undefined, studentCookie).expect(200);
+          assert.deepEqual(submitted.body, { items: [{ REQUEST_STATUS: "PENDING" }], hasNext: false });
           await call(
             "patch",
-            `/students/change-requests/${r.body.id}`,
+            `${requests}/${first.body.id}`,
             { action: "APPROVED", reason: "verified" },
             adminCookie,
           ).expect(200);
@@ -188,31 +193,18 @@ test(
             ).EMAIL,
             mail,
           );
+          const approved = await call("get", requests, undefined, studentCookie).expect(200);
+          assert.deepEqual(approved.body, { items: [{ REQUEST_STATUS: "APPROVED" }], hasNext: false });
           await call(
             "patch",
-            `/students/change-requests/${r.body.id}`,
+            `${requests}/${first.body.id}`,
             { action: "APPROVED", reason: "again" },
             adminCookie,
           ).expect(409);
-        },
-      );
-      await t.test(
-        "student change rejection preserves existing data",
-        async () => {
-          const before = await one(
-            c,
-            "SELECT email FROM student WHERE student_id=:id",
-            { id: student.STUDENT_ID },
-          );
-          const r = await call(
-            "post",
-            `/students/${student.STUDENT_ID}/change-requests`,
-            { email: "rejected@example.invalid" },
-            studentCookie,
-          ).expect(201);
+          const second = await call("post", path, { email: "rejected@example.invalid" }, studentCookie).expect(201);
           await call(
             "patch",
-            `/students/change-requests/${r.body.id}`,
+            `${requests}/${second.body.id}`,
             { action: "REJECTED", reason: "not verified" },
             adminCookie,
           ).expect(200);
@@ -222,8 +214,44 @@ test(
                 id: student.STUDENT_ID,
               })
             ).EMAIL,
-            before.EMAIL,
+            mail,
           );
+
+          const latest = await call("get", `${requests}?status=APPROVED&page=2`, undefined, studentCookie).expect(200);
+          assert.deepEqual(latest.body, { items: [{ REQUEST_STATUS: "REJECTED" }], hasNext: false });
+          const { body: progress } = await call("get", `${requests}?view=progress`, undefined, studentCookie).expect(200);
+          assert.equal(progress.latest.REQUEST_ID, second.body.id);
+          assert.ok(progress.latest.REQUESTED_AT);
+          assert.equal(progress.latest.FIELD_NAMES, "email");
+          assert.equal(progress.latest.REQUEST_STATUS, "REJECTED");
+          assert.equal(progress.latest.REJECTION_REASON, "not verified");
+          assert.equal(progress.items[0].REQUEST_ID, first.body.id);
+          assert.equal(progress.items[0].REJECTION_REASON, null);
+          const ownRequests = await rows(c, "SELECT request_id FROM student_change_request WHERE student_id=:id", { id: student.STUDENT_ID });
+          assert.deepEqual(
+            [progress.latest, ...progress.items].map((item) => item.REQUEST_ID).sort(),
+            ownRequests.map((item) => item.REQUEST_ID).sort(),
+          );
+          const { body: secondPage } = await call("get", `${requests}?view=progress&page=2`, undefined, studentCookie).expect(200);
+          assert.deepEqual(secondPage, { latest: progress.latest, items: [], hasNext: false });
+          await call("get", `${requests}/${first.body.id}`, undefined, studentCookie).expect(403);
+          const list = await call("get", `${requests}?status=APPROVED`, undefined, adminCookie).expect(200);
+          assert.ok(list.body.items.some((r) => r.REQUEST_ID === first.body.id));
+          assert.ok(list.body.items.every((r) => r.REQUEST_STATUS === "APPROVED"));
+          const detail = await call("get", `${requests}/${second.body.id}`, undefined, adminCookie).expect(200);
+          assert.equal(detail.body.request.REQUEST_STATUS, "REJECTED");
+          assert.equal(detail.body.items[0].NEW_VALUE, "rejected@example.invalid");
+
+          const retry = { email: "after-window@example.invalid" };
+          const limited = await call("post", path, retry, studentCookie).expect(429);
+          assert.equal(limited.body.error, "최근 14일 동안 변경 요청을 2회 신청했습니다.");
+          await c.execute(
+            `UPDATE student_change_request
+                SET requested_at=CAST(SYSTIMESTAMP AS TIMESTAMP)-INTERVAL '14' DAY-INTERVAL '1' SECOND
+              WHERE request_id=:id`,
+            { id: first.body.id },
+          );
+          await call("post", path, retry, studentCookie).expect(201);
         },
       );
       await t.test("status changes write history and audit", async () => {

@@ -47,11 +47,13 @@
 | GET /students | page, q? (이름/학번) | 본인/관리 범위 목록 |
 | GET /students/codes | 없음 | `{statuses,departments}` 활성 기준정보 |
 | GET /students/:id | 없음 | `{student,history}`; 다른 학생 조회는 404 |
-| POST /students/:id/change-requests | mobilePhone?, email?, smsYn? (Y/N) | STUDENT_CHANGE_REQUEST + 본인. 실제 변경 항목 필요 |
-| GET /students/change-requests | page, status? | 본인/관리 범위 요청 목록 |
-| GET /students/change-requests/:id | 없음 | `{request,items}` 요청 상세 전후 값 |
+| POST /students/:id/change-requests | mobilePhone?, email?, smsYn? (Y/N) | STUDENT_CHANGE_REQUEST + 본인. 직전 14일 동안 접수한 요청이 2건이면 429 |
+| GET /students/change-requests | 학생은 `view=progress&page=1` 선택 가능. 관리자는 page, status? | 학생 기본 조회는 최신 본인 요청의 `REQUEST_STATUS`만 반환. 진행 화면은 `{latest,items,hasNext}`로 최신 요청과 본인의 이전 이력을 반환. 관리자는 이력 목록 조회 |
+| GET /students/change-requests/:id | 없음 | ADMIN/MASTER + STUDENT_MANAGE_READ. `{request,items}` 요청 상세 전후 값 |
 | PATCH /students/change-requests/:id | action (APPROVED/REJECTED), reason | ADMIN/MASTER + STUDENT_MANAGE |
 | PATCH /students/:id/status | status (학적코드), reason | ADMIN/MASTER + STUDENT_MANAGE |
+
+학생 진행 화면은 신청 일자, 변경 항목 코드, 처리 상태를 받는다. 최신 요청이 반려된 경우에만 기록된 반려 사유를 함께 받는다.
 
 변경은 기존 STUDENT_TOPCIT_WORKFLOW 프로시저를 호출한다. NULL/빈 입력은 기존 패키지 계약대로 ‘변경하지 않음’이며 연락처 삭제 API가 아니다. 학생정보 이메일은 100자 제한이다. 계정 복구용 USER_ACCOUNT.email과 학생 연락용 STUDENT.email은 서로 다른 용도다. 변경 요청은 연락처·학생 이메일·SMS만 지원한다. 승인 시 오래된 값 덮어쓰기·재처리·동일 상태 변경을 기존 패키지가 차단한다.
 
