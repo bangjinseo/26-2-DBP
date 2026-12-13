@@ -193,6 +193,39 @@ main {
   min-height: 64px;
   flex-wrap: wrap;
 }
+.budget-summary-line {
+  display: flex;
+  align-items: center;
+  gap: 10px 16px;
+  flex-wrap: wrap;
+  min-height: 48px;
+  margin: -8px 0 20px;
+  padding: 10px 14px;
+  border: 1px solid #dce0e5;
+  background: #f8f9fb;
+  color: #39424d;
+}
+.budget-summary-line strong {
+  color: #172638;
+}
+.summary-divider {
+  align-self: stretch;
+  border-left: 1px solid #cfd5dc;
+}
+.budget-warning {
+  display: inline-block;
+  padding: 3px 7px;
+  border-radius: 3px;
+  font-weight: 700;
+}
+.budget-warning.is-near {
+  color: #8b4b00;
+  background: #fff1d8;
+}
+.budget-warning.is-over {
+  color: #9b241c;
+  background: #fde8e6;
+}
 .workspace-section {
   margin-top: 24px;
   border-top: 1px solid #dce0e5;
@@ -421,6 +454,12 @@ dd {
   }
   .search-panel label {
     flex-wrap: wrap;
+  }
+  .summary-divider {
+    flex-basis: 100%;
+    height: 0;
+    border-left: 0;
+    border-top: 1px solid #cfd5dc;
   }
   .drawer {
     width: 95vw;

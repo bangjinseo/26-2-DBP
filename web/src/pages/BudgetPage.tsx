@@ -9,18 +9,30 @@ import { EditForm, type FormSpec, type Field } from "./Forms";
 type Row = Record<string, string | number | null>;
 type List = { items: Row[]; hasNext: boolean };
 type Meta = { projects: Row[]; items: Row[]; departments: Row[]; professors: Row[]; subjects: Row[] };
+type Summary = { overall: Row; filtered: Row };
 const emptyMeta: Meta = { projects: [], items: [], departments: [], professors: [], subjects: [] };
+const emptySummary: Summary = { overall: {}, filtered: {} };
 const won = (value: Row[string]) => value === null || value === undefined ? "미집계" : `₩${Number(value).toLocaleString("ko-KR")}`;
 const value = (row: Row, key: string) => row[key] === null || row[key] === undefined ? "—" : String(row[key]);
 const dateOnly = (v: Row[string] | undefined) => typeof v === "string" ? v.slice(0, 10) : "";
 const fieldValue = (v: Row[string] | undefined) => v ?? undefined;
 const option = (rows: Row[], key: string, label: string) => rows.map((row) => ({ value: String(row[key]), label: String(row[label]) }));
 const reason: Field = { name: "reason", label: "처리 사유", multiline: true, maxLength: 500 };
+const decisionLabel = (status: Row[string]) => ({
+  NORMAL: "정상", NEAR_LIMIT: "한도 임박", OVER_LIMIT: "한도 초과", CALCULATION_UNAVAILABLE: "계산 불가",
+}[String(status)] || "정상");
+const Decision = ({ status }: { status: Row[string] }) => {
+  const key = String(status || "NORMAL");
+  return key === "NORMAL" || key === "CALCULATION_UNAVAILABLE"
+    ? <span>{decisionLabel(key)}</span>
+    : <span className={`budget-warning ${key === "OVER_LIMIT" ? "is-over" : "is-near"}`}>{decisionLabel(key)}</span>;
+};
 
 export function BudgetPage({ user }: { user: User }) {
   const [tab, setTab] = useState("planning"), [page, setPage] = useState(1), [version, setVersion] = useState(0);
   const [q, setQ] = useState(""), [status, setStatus] = useState(""), [query, setQuery] = useState("");
   const [data, setData] = useState<List>({ items: [], hasNext: false }), [busy, setBusy] = useState(true), [error, setError] = useState("");
+  const [summary, setSummary] = useState<Summary>(emptySummary), [summaryBusy, setSummaryBusy] = useState(true);
   const [meta, setMeta] = useState<Meta>(emptyMeta), [selected, setSelected] = useState<Set<string | number>>(new Set());
   const [detail, setDetail] = useState<Row | null>(null), [transactions, setTransactions] = useState<Row[]>([]), [transactionSelection, setTransactionSelection] = useState<Set<string | number>>(new Set());
   const [detailBusy, setDetailBusy] = useState(false), [form, setForm] = useState<FormSpec | null>(null);
@@ -40,6 +52,15 @@ export function BudgetPage({ user }: { user: User }) {
     return () => { live = false; };
   }, [path, version]);
   useEffect(() => { void request<Meta>("/budgets/meta").then(setMeta).catch(() => {}); }, []);
+  useEffect(() => {
+    let live = true;
+    setSummaryBusy(true);
+    void request<Summary>(`/budgets/summary?${query}`)
+      .then((result) => { if (live) setSummary(result); })
+      .catch((e) => { if (live) setError(e.message); })
+      .finally(() => { if (live) setSummaryBusy(false); });
+    return () => { live = false; };
+  }, [query, version]);
   useEffect(() => {
     if (!detail) { setTransactions([]); return; }
     setDetailBusy(true);
@@ -80,13 +101,13 @@ export function BudgetPage({ user }: { user: User }) {
   const planningColumns: Column<Row>[] = [
     ["BUDGET_CODE", "예산 코드"], ["BUDGET_NAME", "예산명"], ["PROJECT_NAME", "사업"], ["DEPARTMENT_NAME", "귀속 부서"],
     ["ITEM_NAME", "예산항목"], ["CURRENT_AMOUNT", "현재 예산"], ["APPROVED_EXPENSE", "승인 지출"], ["BUDGET_BALANCE", "잔액"],
-    ["EXECUTION_RATE", "집행률"], ["DISPLAY_STATUS", "상태"],
-  ].map(([key, header]) => ({ key, header, render: (row) => key.includes("AMOUNT") || ["APPROVED_EXPENSE", "BUDGET_BALANCE"].includes(key) ? won(row[key]) : key === "EXECUTION_RATE" ? `${Number(row[key] || 0).toFixed(1)}%` : value(row, key) }));
+    ["EXECUTION_RATE", "집행률"], ["DECISION_STATUS", "판정"], ["DISPLAY_STATUS", "상태"],
+  ].map(([key, header]) => ({ key, header, render: (row) => key.includes("AMOUNT") || ["APPROVED_EXPENSE", "BUDGET_BALANCE"].includes(key) ? won(row[key]) : key === "EXECUTION_RATE" ? (row[key] === null ? "계산 불가" : `${Number(row[key]).toFixed(1)}%`) : key === "DECISION_STATUS" ? <Decision status={row[key]} /> : value(row, key) }));
   planningColumns.push({ key: "detail", header: "상세", render: (row) => <button onClick={() => setDetail(row)}>상세 보기</button> });
   const overviewColumns: Column<Row>[] = [
     ["ITEM_NAME", "예산항목"], ["CURRENT_AMOUNT", "현재 예산"], ["APPROVED_EXPENSE", "승인 지출"], ["BUDGET_BALANCE", "예산 잔액"],
-    ["TOTAL_INCOME", "총수입"], ["ACTUAL_PAID", "실제 지급"], ["ACTUAL_CASH_BALANCE", "실제 자금 잔액"], ["EXECUTION_RATE", "집행률"],
-  ].map(([key, header]) => ({ key, header, render: (row) => key === "EXECUTION_RATE" ? (row[key] === null ? "계산 불가" : `${row[key]}%`) : key === "ITEM_NAME" ? value(row, key) : won(row[key]) }));
+    ["TOTAL_INCOME", "총수입"], ["ACTUAL_PAID", "실제 지급"], ["ACTUAL_CASH_BALANCE", "실제 자금 잔액"], ["EXECUTION_RATE", "집행률"], ["DECISION_STATUS", "판정"],
+  ].map(([key, header]) => ({ key, header, render: (row) => key === "EXECUTION_RATE" ? (row[key] === null ? "계산 불가" : `${row[key]}%`) : key === "DECISION_STATUS" ? <Decision status={row[key]} /> : key === "ITEM_NAME" ? value(row, key) : won(row[key]) }));
   overviewColumns.push({ key: "detail", header: "상세", render: (row) => <button onClick={() => setDetail(row)}>거래 보기</button> });
   const historyColumns: Column<Row>[] = ["BUDGET_CODE", "BUDGET_NAME", "CHANGE_TYPE", "OLD_AMOUNT", "NEW_AMOUNT", "REASON", "CHANGER_NAME", "CHANGED_AT"].map((key) => ({ key, header: ({ BUDGET_CODE: "예산 코드", BUDGET_NAME: "예산명", CHANGE_TYPE: "변경 유형", OLD_AMOUNT: "변경 전", NEW_AMOUNT: "변경 후", REASON: "사유", CHANGER_NAME: "처리자", CHANGED_AT: "처리일시" } as Record<string, string>)[key], render: (row) => ["OLD_AMOUNT", "NEW_AMOUNT"].includes(key) ? won(row[key]) : value(row, key) }));
   const columns = tab === "overview" ? overviewColumns : tab === "history" ? historyColumns : planningColumns;
@@ -98,6 +119,11 @@ export function BudgetPage({ user }: { user: User }) {
 
   return <>
     <PageHeader title="예산 수립 및 집행 관리" description="예산 수립부터 지출 승인, 수입·지급, 시뮬레이션과 변경 이력을 한 화면에서 처리합니다." />
+    {summaryBusy ? <p className="budget-summary-line" role="status">예산 합계를 불러오는 중입니다.</p> : <section className="budget-summary-line" aria-label="예산 의사결정 요약">
+      <strong>전체</strong><span>예산 {won(summary.overall.CURRENT_AMOUNT)}</span><span>승인 지출 {won(summary.overall.APPROVED_EXPENSE)}</span><span>잔액 {won(summary.overall.BUDGET_BALANCE)}</span><span>집행률 {summary.overall.EXECUTION_RATE === null ? "계산 불가" : `${Number(summary.overall.EXECUTION_RATE).toFixed(1)}%`}</span><span>승인 대기 {Number(summary.overall.PENDING_COUNT || 0).toLocaleString("ko-KR")}건 · {won(summary.overall.PENDING_AMOUNT)}</span>
+      <span className="summary-divider" aria-hidden="true" />
+      <strong>검색 결과</strong><span>예산 {won(summary.filtered.CURRENT_AMOUNT)}</span><span>승인 지출 {won(summary.filtered.APPROVED_EXPENSE)}</span><span>잔액 {won(summary.filtered.BUDGET_BALANCE)}</span><span>대기 {Number(summary.filtered.PENDING_COUNT || 0).toLocaleString("ko-KR")}건 · {won(summary.filtered.PENDING_AMOUNT)}</span>
+    </section>}
     <Tabs active={tab} onChange={(id) => { setTab(id); setPage(1); setSelected(new Set()); setDetail(null); }} items={[
       { id: "overview", label: "예산 현황" }, { id: "planning", label: "예산 수립" }, { id: "expenses", label: "지출·수입 관리" },
       { id: "simulation", label: "집행 시뮬레이션" }, { id: "history", label: "변경 이력" },
