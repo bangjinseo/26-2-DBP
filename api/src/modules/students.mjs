@@ -78,6 +78,33 @@ export function studentsRouter(db) {
     async (req, res) => {
       const owner = scope(req.user);
       if (owner !== null) {
+        if (req.query.view === "progress") {
+          const { offset, limit } = paging(req.query);
+          const [latest, ...history] = await db.transaction((c) =>
+            rows(
+              c,
+              `WITH own_requests AS (
+                SELECT q.request_id, q.requested_at, q.request_status, q.process_comment,
+                       ROW_NUMBER() OVER (ORDER BY q.requested_at DESC, q.request_id DESC) AS request_position
+                FROM student_change_request q
+                JOIN student s ON s.student_id=q.student_id
+                WHERE s.user_id=:owner
+              )
+              SELECT q.request_id, q.requested_at, q.request_status,
+                     CASE WHEN q.request_position=1 AND q.request_status='REJECTED'
+                          THEN q.process_comment END AS rejection_reason,
+                     (SELECT LISTAGG(d.field_name, ',') WITHIN GROUP (ORDER BY d.detail_id)
+                      FROM student_change_request_detail d
+                      WHERE d.request_id=q.request_id) AS field_names
+              FROM own_requests q
+              WHERE q.request_position=1
+                 OR q.request_position BETWEEN :history_start AND :history_end
+              ORDER BY q.request_position`,
+              { owner, history_start: offset + 2, history_end: offset + limit + 1 },
+            ),
+          );
+          return res.json({ latest: latest ?? null, ...pageResult(history) });
+        }
         const items = await db.transaction((c) =>
           rows(
             c,

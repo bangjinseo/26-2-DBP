@@ -219,6 +219,21 @@ test(
 
           const latest = await call("get", `${requests}?status=APPROVED&page=2`, undefined, studentCookie).expect(200);
           assert.deepEqual(latest.body, { items: [{ REQUEST_STATUS: "REJECTED" }], hasNext: false });
+          const { body: progress } = await call("get", `${requests}?view=progress`, undefined, studentCookie).expect(200);
+          assert.equal(progress.latest.REQUEST_ID, second.body.id);
+          assert.ok(progress.latest.REQUESTED_AT);
+          assert.equal(progress.latest.FIELD_NAMES, "email");
+          assert.equal(progress.latest.REQUEST_STATUS, "REJECTED");
+          assert.equal(progress.latest.REJECTION_REASON, "not verified");
+          assert.equal(progress.items[0].REQUEST_ID, first.body.id);
+          assert.equal(progress.items[0].REJECTION_REASON, null);
+          const ownRequests = await rows(c, "SELECT request_id FROM student_change_request WHERE student_id=:id", { id: student.STUDENT_ID });
+          assert.deepEqual(
+            [progress.latest, ...progress.items].map((item) => item.REQUEST_ID).sort(),
+            ownRequests.map((item) => item.REQUEST_ID).sort(),
+          );
+          const { body: secondPage } = await call("get", `${requests}?view=progress&page=2`, undefined, studentCookie).expect(200);
+          assert.deepEqual(secondPage, { latest: progress.latest, items: [], hasNext: false });
           await call("get", `${requests}/${first.body.id}`, undefined, studentCookie).expect(403);
           const list = await call("get", `${requests}?status=APPROVED`, undefined, adminCookie).expect(200);
           assert.ok(list.body.items.some((r) => r.REQUEST_ID === first.body.id));

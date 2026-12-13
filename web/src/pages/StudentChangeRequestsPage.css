@@ -1,0 +1,111 @@
+.student-change-apply {
+  align-self: flex-start;
+  white-space: nowrap;
+}
+
+.student-change-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+
+.student-change-heading h2,
+.student-change-history h2 {
+  margin: 0;
+}
+
+.student-change-status {
+  margin: 0;
+  padding: 2px 8px;
+  border-radius: 3px;
+  background: #e4ebf5;
+  color: #0e3c7b;
+  font-weight: 700;
+}
+
+.student-change-status[data-status="REJECTED"] {
+  background: #fff3f1;
+  color: #942f25;
+}
+
+.student-change-steps {
+  --student-change-marker-size: 24px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  max-width: 48rem;
+  margin: 18px 0;
+  padding: 0;
+  list-style: none;
+}
+
+.student-change-steps li {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  text-align: center;
+  color: #616972;
+}
+
+.student-change-steps li + li::before {
+  position: absolute;
+  top: calc(var(--student-change-marker-size) / 2);
+  left: -50%;
+  width: 100%;
+  border-top: 1px solid #dce0e5;
+  content: "";
+}
+
+.student-change-step-marker {
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: var(--student-change-marker-size);
+  height: var(--student-change-marker-size);
+  border: 1px solid #dce0e5;
+  border-radius: 50%;
+  background: #f7f8fa;
+}
+
+.student-change-steps li[data-state="complete"] + li::before {
+  border-color: #0e3c7b;
+}
+
+.student-change-steps li[data-state="complete"] .student-change-step-marker {
+  border-color: #0e3c7b;
+  background: #0e3c7b;
+  color: #fff;
+}
+
+.student-change-steps li[data-state="current"] {
+  color: #0e3c7b;
+  font-weight: 700;
+}
+
+.student-change-steps li[data-state="current"] .student-change-step-marker {
+  border-color: #0e3c7b;
+  background: #fff;
+}
+
+.student-change-details {
+  grid-template-columns: minmax(0, 9rem) minmax(0, 1fr);
+  gap: 8px 14px;
+  margin: 0 0 8px;
+  padding-bottom: 12px;
+}
+
+.student-change-reason {
+  white-space: pre-wrap;
+}
+
+.student-change-note {
+  margin: 8px 0 0;
+  color: #616972;
+  font-size: 13px;
+}
+
+.student-change-history h2 {
+  margin-bottom: 10px;
+}

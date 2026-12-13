@@ -269,11 +269,21 @@ test("student sees only groups with permitted menus", async ({ page }) => {
     await expect(page.getByRole("button", { name: hidden, exact: true })).toHaveCount(0);
   await page.screenshot({ path: "test-results/sidebar-student.png", fullPage: true });
 });
-test("student uses the change form, sees one current status and sees the quota error", async ({ page }) => {
+test("student uses the change form, sees pending progress and sees the quota error", async ({ page }) => {
   await mock(page);
   let submissions = 0;
-  await page.route("**/api/students/change-requests", (route) => route.fulfill({
-    json: { items: submissions ? [{ REQUEST_STATUS: "PENDING" }] : [], hasNext: false },
+  await page.route("**/api/students/change-requests?**", (route) => route.fulfill({
+    json: {
+      latest: submissions ? {
+        REQUEST_ID: submissions,
+        REQUESTED_AT: "2026-12-13T10:00:00Z",
+        REQUEST_STATUS: "PENDING",
+        FIELD_NAMES: "email",
+        REJECTION_REASON: null,
+      } : null,
+      items: [],
+      hasNext: false,
+    },
   }));
   await page.route("**/api/students/1/change-requests", (route) => {
     submissions++;
@@ -285,8 +295,10 @@ test("student uses the change form, sees one current status and sees the quota e
   await page.goto("/");
   await page.getByRole("button", { name: "내 정보 변경요청", exact: true }).click();
   await expect(page.getByRole("heading", { name: "내 정보 변경요청", exact: true })).toBeVisible();
-  const latest = page.getByRole("region", { name: "최근 변경 요청 상태" }).getByRole("status");
-  await expect(latest).toHaveText("변경 요청 내역이 없습니다.");
+  const recent = page.getByRole("region", { name: "최근 변경 요청 상태" });
+  const latest = recent.getByRole("status");
+  await expect(latest).toHaveText("변경 신청 버튼을 눌러 개인정보 변경을 신청하세요.");
+  await expect(page.getByText("변경 신청 내역이 없습니다.", { exact: true })).toBeVisible();
   await expect(page.getByText("본인 정보만 조회됩니다.")).toHaveCount(0);
   await expect(page.getByRole("table")).toHaveCount(0);
   for (const label of ["검색", "상세", "이전", "다음"])
@@ -301,10 +313,53 @@ test("student uses the change form, sees one current status and sees the quota e
     if (number < 3) {
       await expect(form).toBeHidden();
       await expect(latest).toHaveText("승인 대기");
+      await expect(recent.locator('[aria-current="step"]')).toContainText("승인 대기");
+      await expect(recent.getByText("이메일", { exact: true })).toBeVisible();
     } else {
       await expect(form.getByRole("alert")).toContainText("최근 14일 동안 변경 요청을 2회 신청했습니다.");
     }
   }
+});
+
+test("student sees completed and rejected progress, request details and previous history on mobile", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mock(page);
+  let status = "APPROVED";
+  await page.route("**/api/students/change-requests?**", (route) => route.fulfill({
+    json: {
+      latest: {
+        REQUEST_ID: 2, REQUESTED_AT: "2026-12-13T10:00:00Z", REQUEST_STATUS: status,
+        FIELD_NAMES: "mobile_phone,email",
+        REJECTION_REASON: status === "REJECTED" ? "연락처를 다시 확인해 주세요." : null,
+      },
+      items: [{
+        REQUEST_ID: 1, REQUESTED_AT: "2026-11-30T10:00:00Z", REQUEST_STATUS: "APPROVED",
+        FIELD_NAMES: "sms_yn", REJECTION_REASON: null,
+      }],
+      hasNext: false,
+    },
+  }));
+  const open = async () => {
+    await page.goto("/");
+    await page.getByRole("button", { name: "내 정보 변경요청", exact: true }).click();
+  };
+  await open();
+  const recent = page.getByRole("region", { name: "최근 변경 요청 상태" });
+  await expect(recent.getByRole("status")).toHaveText("승인 완료");
+  await expect(recent.locator('[data-state="complete"]')).toHaveCount(3);
+  await expect(recent.getByText("연락처, 이메일", { exact: true })).toBeVisible();
+  await expect(recent.getByText("관리자의 승인이 완료되면 변경된 정보가 반영됩니다.")).toBeVisible();
+  const history = page.getByRole("table", { name: "이전 변경 신청 내역" });
+  for (const header of ["신청 일자", "변경 항목", "처리 상태"])
+    await expect(history.getByRole("columnheader", { name: header, exact: true })).toBeVisible();
+  await expect(history.getByRole("cell", { name: "SMS 수신 동의", exact: true })).toBeVisible();
+
+  status = "REJECTED";
+  await open();
+  await expect(recent.getByRole("status")).toHaveText("반려");
+  await expect(recent.getByText("연락처를 다시 확인해 주세요.")).toBeVisible();
+  await expect(recent.locator('[aria-current="step"]')).toContainText("처리 완료");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
 test("administrator retains the student requests list and can approve or reject", async ({ page }) => {
@@ -366,6 +421,59 @@ test("integrated budget and lecture workspaces use the common portal shell", asy
   await expect(page.getByRole("heading", { name: "강연 관리" })).toBeVisible();
   await expect(page.getByRole("cell", { name: "Oracle 실무 특강" })).toBeVisible();
   await expect(page.locator("iframe")).toHaveCount(0);
+});
+
+test("program operations uses Korean labels for codes and survey detail columns", async ({ page }) => {
+  await mock(page, master);
+  const survey = { SURVEY_ID: 1, SURVEY_NAME: "교육 만족도", SURVEY_STATUS: "OPEN", RESPONSE_COUNT: 8 };
+  const questions = [
+    { QUESTION_ID: 1, QUESTION_ORDER: 1, QUESTION_TEXT: "교육이 유익했나요?", QUESTION_TYPE: "SCORE", IS_REQUIRED: "Y" },
+    { QUESTION_ID: 2, QUESTION_ORDER: 2, QUESTION_TEXT: "개선할 점이 있나요?", QUESTION_TYPE: "TEXT", IS_REQUIRED: "N" },
+  ];
+  await page.route("**/api/programs?**", (route) => route.fulfill({
+    json: { items: [{ PROGRAM_ID: 1, PROGRAM_NAME: "발표회", PROGRAM_TYPE: "PROJECT" }], hasNext: false },
+  }));
+  await page.route("**/api/mileage?**", (route) => route.fulfill({
+    json: { items: [{ APPLICATION_ID: 1, STUDENT_NAME: "가상학생", STATUS: "REJECTED" }], hasNext: false },
+  }));
+  await page.route("**/api/surveys?**", (route) => route.fulfill({
+    json: { items: [survey], hasNext: false },
+  }));
+  await page.route("**/api/surveys/1/questions", (route) => route.fulfill({ json: { questions } }));
+  await page.route("**/api/surveys/1/results", (route) => route.fulfill({
+    json: { results: [
+      { ...questions[0], AVERAGE_SCORE: 4.5, RESPONSE_COUNT: 8 },
+      { ...questions[1], AVERAGE_SCORE: null, RESPONSE_COUNT: 3 },
+    ] },
+  }));
+
+  await page.goto("/");
+  await page.getByRole("button", { name: "프로그램", exact: true }).click();
+  await expect(page.getByRole("cell", { name: "프로젝트", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "마일리지", exact: true }).click();
+  await expect(page.getByRole("cell", { name: "반려", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "프로그램 만족도 조사", exact: true }).click();
+  await expect(page.getByRole("cell", { name: "진행 중", exact: true })).toBeVisible();
+
+  await page.getByRole("combobox", { name: "상태", exact: true }).selectOption({ label: "진행 중" });
+  const search = page.waitForRequest((request) => {
+    const url = new URL(request.url());
+    return url.pathname === "/api/surveys" && url.searchParams.get("status") === "OPEN";
+  });
+  await page.getByRole("button", { name: "검색", exact: true }).click();
+  await search;
+  await page.getByRole("button", { name: "상세 보기", exact: true }).click();
+  const detail = page.getByRole("dialog", { name: "프로그램 만족도 조사 상세" });
+  await expect(detail.getByText("진행 중", { exact: true })).toBeVisible();
+  await expect(detail.getByRole("columnheader", { name: "문항", exact: true })).toBeVisible();
+  await expect(detail.getByRole("cell", { name: "점수형", exact: true })).toBeVisible();
+  await expect(detail.getByRole("cell", { name: "주관식", exact: true })).toBeVisible();
+  await expect(detail.getByRole("cell", { name: "필수", exact: true })).toBeVisible();
+  await expect(detail.getByRole("cell", { name: "선택", exact: true })).toBeVisible();
+  await detail.getByRole("button", { name: "결과 조회", exact: true }).click();
+  await expect(detail.getByRole("columnheader", { name: "평균 점수", exact: true })).toBeVisible();
+  await expect(detail.getByRole("columnheader", { name: "응답 수", exact: true })).toBeVisible();
+  await expect(detail.getByRole("cell", { name: "4.5", exact: true })).toBeVisible();
 });
 test("mobile budget table and inline detail stay inside the viewport", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
