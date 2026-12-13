@@ -367,6 +367,59 @@ test("integrated budget and lecture workspaces use the common portal shell", asy
   await expect(page.getByRole("cell", { name: "Oracle 실무 특강" })).toBeVisible();
   await expect(page.locator("iframe")).toHaveCount(0);
 });
+
+test("program operations uses Korean labels for codes and survey detail columns", async ({ page }) => {
+  await mock(page, master);
+  const survey = { SURVEY_ID: 1, SURVEY_NAME: "교육 만족도", SURVEY_STATUS: "OPEN", RESPONSE_COUNT: 8 };
+  const questions = [
+    { QUESTION_ID: 1, QUESTION_ORDER: 1, QUESTION_TEXT: "교육이 유익했나요?", QUESTION_TYPE: "SCORE", IS_REQUIRED: "Y" },
+    { QUESTION_ID: 2, QUESTION_ORDER: 2, QUESTION_TEXT: "개선할 점이 있나요?", QUESTION_TYPE: "TEXT", IS_REQUIRED: "N" },
+  ];
+  await page.route("**/api/programs?**", (route) => route.fulfill({
+    json: { items: [{ PROGRAM_ID: 1, PROGRAM_NAME: "발표회", PROGRAM_TYPE: "PROJECT" }], hasNext: false },
+  }));
+  await page.route("**/api/mileage?**", (route) => route.fulfill({
+    json: { items: [{ APPLICATION_ID: 1, STUDENT_NAME: "가상학생", STATUS: "REJECTED" }], hasNext: false },
+  }));
+  await page.route("**/api/surveys?**", (route) => route.fulfill({
+    json: { items: [survey], hasNext: false },
+  }));
+  await page.route("**/api/surveys/1/questions", (route) => route.fulfill({ json: { questions } }));
+  await page.route("**/api/surveys/1/results", (route) => route.fulfill({
+    json: { results: [
+      { ...questions[0], AVERAGE_SCORE: 4.5, RESPONSE_COUNT: 8 },
+      { ...questions[1], AVERAGE_SCORE: null, RESPONSE_COUNT: 3 },
+    ] },
+  }));
+
+  await page.goto("/");
+  await page.getByRole("button", { name: "프로그램", exact: true }).click();
+  await expect(page.getByRole("cell", { name: "프로젝트", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "마일리지", exact: true }).click();
+  await expect(page.getByRole("cell", { name: "반려", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "프로그램 만족도 조사", exact: true }).click();
+  await expect(page.getByRole("cell", { name: "진행 중", exact: true })).toBeVisible();
+
+  await page.getByRole("combobox", { name: "상태", exact: true }).selectOption({ label: "진행 중" });
+  const search = page.waitForRequest((request) => {
+    const url = new URL(request.url());
+    return url.pathname === "/api/surveys" && url.searchParams.get("status") === "OPEN";
+  });
+  await page.getByRole("button", { name: "검색", exact: true }).click();
+  await search;
+  await page.getByRole("button", { name: "상세 보기", exact: true }).click();
+  const detail = page.getByRole("dialog", { name: "프로그램 만족도 조사 상세" });
+  await expect(detail.getByText("진행 중", { exact: true })).toBeVisible();
+  await expect(detail.getByRole("columnheader", { name: "문항", exact: true })).toBeVisible();
+  await expect(detail.getByRole("cell", { name: "점수형", exact: true })).toBeVisible();
+  await expect(detail.getByRole("cell", { name: "주관식", exact: true })).toBeVisible();
+  await expect(detail.getByRole("cell", { name: "필수", exact: true })).toBeVisible();
+  await expect(detail.getByRole("cell", { name: "선택", exact: true })).toBeVisible();
+  await detail.getByRole("button", { name: "결과 조회", exact: true }).click();
+  await expect(detail.getByRole("columnheader", { name: "평균 점수", exact: true })).toBeVisible();
+  await expect(detail.getByRole("columnheader", { name: "응답 수", exact: true })).toBeVisible();
+  await expect(detail.getByRole("cell", { name: "4.5", exact: true })).toBeVisible();
+});
 test("mobile budget table and inline detail stay inside the viewport", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await mock(page, master);
