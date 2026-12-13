@@ -16,6 +16,8 @@ import { PortalPage } from "./pages/PortalPage";
 import { EditForm } from "./pages/Forms";
 import { BudgetPage } from "./pages/BudgetPage";
 import { ProfessorDashboardPage } from "./pages/ProfessorDashboardPage";
+import { LectureRequestPage } from "./pages/LectureRequestPage";
+import { LectureRequestAdminPage } from "./pages/LectureRequestAdminPage";
 import { EngagementPage, PublicLecturePage } from "./pages/EngagementPage";
 export const menuGroups = [
   {
@@ -62,6 +64,8 @@ export const menuGroups = [
         label: "교수 성과·예산",
         permissions: ["PROFESSOR_REPORT_SELF", "PROFESSOR_REPORT_COMPARE"],
       },
+      { id: "lecture-request", label: "강연 개설 신청", permissions: ["LECTURE_REQUEST_SELF_READ"] },
+      { id: "lecture-review", label: "강연 개설 신청 관리", permissions: ["LECTURE_REQUEST_REVIEW"] },
       {
         id: "programs",
         label: "프로그램",
@@ -144,6 +148,8 @@ export function App() {
   const groups = menuGroups.map(group => ({
     ...group,
     items: group.items.filter(item => {
+      if (item.id === "lecture-request") return user.role === "PROFESSOR";
+      if (item.id === "lecture-review") return ["ADMIN", "MASTER"].includes(user.role);
       if (item.id === "professor") return user.role === "PROFESSOR"
         ? user.permissions.includes("PROFESSOR_REPORT_SELF")
         : ["ADMIN", "MASTER"].includes(user.role) && user.permissions.includes("PROFESSOR_REPORT_COMPARE");
@@ -171,7 +177,11 @@ export function App() {
         }
       >
         {current ? (
-          current === "professor" ? (
+          current === "lecture-request" ? (
+            <LectureRequestPage key={user.userId} />
+          ) : current === "lecture-review" ? (
+            <LectureRequestAdminPage key={user.userId} />
+          ) : current === "professor" ? (
             <ProfessorDashboardPage key={user.userId} compare={user.role !== "PROFESSOR"} />
           ) : current === "budget" ? (
             <BudgetPage user={user} />

@@ -129,7 +129,7 @@ const amounts: Column<Money>[] = [
   },
 ];
 
-function LectureDetail({ id }: { id: number }) {
+export function LectureDetail({ id }: { id: number }) {
   const { data, state } = useReport<Detail>("/lectures/" + id);
   if (!data) return state;
   return (
